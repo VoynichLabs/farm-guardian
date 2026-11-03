@@ -4,6 +4,10 @@ All notable changes to Farm Guardian are documented here. Follows [Semantic Vers
 
 ## [Unreleased] - 2026-08-01
 
+### Ops — weekly second-disk backup (Claude Sonnet 5.5 Medium) — 03-Nov-2026
+
+New `scripts/farm-offdisk-backup.sh` (installed in ~/bin) and LaunchAgent `com.farmguardian.offdisk-backup`, Sundays 04:15: copies a database snapshot, yard-diary, gems, reels and reel assets from Team 4TB onto the Samsung SSD. Copy only, never deletes. Must be launched through the uv Python wrapper, as plain bash is denied access to the drives under launchd. Audit: `docs/03-Nov-2026-season-audit-and-2027-readiness.md`.
+
 ### Device change (no code) — S7 leftover Verizon packages removed (Claude Sonnet 5.5 Medium) — 02-Nov-2026
 
 Removed three idle Verizon packages from the s7-cam phone (LTE broadcast, Verizon API shim, APN service); camera verified serving after each. Details and the do-not-touch list: [`docs/02-Nov-2026-s7-verizon-bloatware-removal.md`](docs/02-Nov-2026-s7-verizon-bloatware-removal.md).
