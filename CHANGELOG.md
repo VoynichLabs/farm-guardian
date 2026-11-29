@@ -4,6 +4,12 @@ All notable changes to Farm Guardian are documented here. Follows [Semantic Vers
 
 ## [Unreleased] - 2026-08-01
 
+### v2.81.1 — rolling-buffer picker prefers frames the focus check passes (Claude Opus 5.5) — 29-Nov-2026
+
+**Why:** in the first 9 minutes of v2.81.0 the local focus check demoted 64% of the S7 frames sent to the VLM (27% soft, 37% blurred), against about 7% in the morning, and nothing posted. The frames showed why: hens sitting closer to the lens than the phone can focus, with the background sharp. The picker now sees up to eight different moments instead of three near-identical ones, and `frame_selector` favours big birds, so it kept choosing the bird too close to focus. A live A/B on the same scene (10 `/shot.jpg` frames with no AF trigger vs 10 taken 2 s after a `/focus` trigger) showed no real difference: 8/10 vs 7/10 soft. So the focus trigger was not the cause, and the rolling capture still does not trigger AF.
+**What:** with `hunt.rolling_buffer.prefer_in_focus` (default true), `_hunt_capture` runs the existing focus check read-only (`FocusJudge.peek`, new; it does not feed the learned static map) on each buffered candidate, about 24 ms a frame. Only frames it passes (or abstains on) go to `frame_selector`. If none pass, all candidates are ranked as before. An s7 frame the focus check demotes can never post, so this only stops wasted VLM calls; it changes no gate, score or floor. The cycle log's `hunt` block gains `in_focus` (how many candidates passed), and `picked` indexes all candidates.
+**Tests:** `test_buffer_picker_prefers_frames_the_focus_check_passes` (a frame that wins on raw sharpness but is blurred loses to an in-focus one, and `peek` leaves the judge's state alone). All pipeline tests pass.
+
 ### v2.81.0 — S7 judge picks from a rolling buffer; SQLite handle leak fixed (Claude Opus 5.5) — 29-Nov-2026
 
 **Why:** the S7 was judged about once every 11 s (29-Nov 07:30–11:30 ET: 14.5 frames captured/min, 4.85 judged/min, 21 gems posted/h). Only ~3.4 s of each cycle was the VLM; the rest was a `/focus` trigger, a 2 s focus wait and a 3-shot `/shot.jpg` burst, and between bursts nothing was watched. A bird that came to the lens and left within a few seconds was never judged. The posting gate was not the problem: frames scoring at or above the floor nearly all posted. Separately, `[Errno 24] Too many open files` hit `/shot.jpg` and `/focus` 91 times since 28-Nov: the daemon held 122–147 handles on `guardian.db` plus 48 on its WAL, against launchd's 256-fd soft limit.

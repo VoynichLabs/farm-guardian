@@ -1,5 +1,5 @@
 # Author: Claude Opus 4.7 (1M context); Claude Sonnet 4.6 (edits 27-April-2026 — vlm_bypass mode: run_raw_cycle, dedicated raw threads, raw retention sweep, v2.37.13; 28-April-2026 — sharpness gate wired in, v2.37.14; 04-May-2026 — Birds preset as prompt/schema source, v2.40.0); GPT-5.5 Codex (edits 08-May-2026 — static floor-pecking score calibration); Claude Opus 4.8 (1M context) (edits 03-June-2026 — VLM input downscale via _downscale_for_vlm + vlm_input_long_edge_px config, to cut per-frame latency, v2.40.17); Claude Opus 4.8 (Bubba sub-agent) (edits 14-June-2026 — golden-window raw capture: per-iteration thick/sparse cadence for usb-cam/dominator-cam via offpeak_cycle_seconds + timelapse_golden_windows); Claude Sonnet 4.6 (edits 27-June-2026 — run_raw_cycle quality gates + laplacian storage, v2.44.1); Claude Fable 5 (edits 02-July-2026 — Discord caption trim via gem_poster.trim_caption, v2.44.5); Claude Opus 4.8 (Bubba) (edits 12-July-2026 — _compute_overall_score 0-100 weighted-component scoring, floor-pecking cap + caption rescaled, v2.45.0; 13-July-2026 — dominance recalibrated (full at ~50% coverage) so real gems clear the 80 gate + BIRD SELFIE ping 95->90, v2.45.1); Claude Fable 5 (edits 16-July-2026 — IG-hook hashtag rotation fed from posted-caption ledger, v2.47.0); Claude Sonnet 5 Extra (edits 03-Aug-2026 — keyframe-promotion hook in run_raw_cycle for the permanent weekly/monthly time-lapse archive, v2.60.0); Claude Opus 5 (edits 09-Aug-2026 — keyframe capture switched from 3 fixed daily slots to a daylight-gated interval via _keyframe_interval_due, v2.69.0; edits 10-Sep-2026 — store the VLM model that actually answered, v2.72.0; edits 22-Sep-2026 — VLM pause keeps archiving VLM cameras as throttled raw frames via _archive_while_paused, v2.74.1); Claude Opus 5.5 (edits 02-Oct-2026 — local pixel focus check overrides the VLM's image_quality and caps the score via _apply_focus_verdict/_cap_score_for_focus, v2.75.0; the fill axis reads the detector's measured bird coverage instead of the VLM's claim when one is available, v2.75.1)
-# Date: 17-April-2026 (last touched 29-Nov-2026 — Claude Opus 5.5: s7-cam rolling-buffer capture via frame_buffer.ContinuousCapture, the judge picks from every frame since the last judgment; SQLite connections closed explicitly, v2.81.0)
+# Date: 17-April-2026 (last touched 29-Nov-2026 — Claude Opus 5.5: s7-cam rolling-buffer capture via frame_buffer.ContinuousCapture, the judge picks from every frame since the last judgment; SQLite connections closed explicitly, v2.81.0; buffer picker prefers frames the focus check passes, v2.81.1)
 # PURPOSE: Main entry point for the multi-cam image pipeline. Schedules per-
 #          camera capture cycles at their configured cadences, runs each
 #          frame through a four-stage pre-VLM filter (trivial std-dev gate,
@@ -1005,7 +1005,31 @@ def _hunt_capture(camera_name: str, camera_cfg: dict, cfg: dict,
     any_present = any(c.presence.present for c in candidates)
     abstained = any(c.presence.abstained for c in candidates)
 
-    selection = select_best(candidates)
+    # Rolling buffer only (v2.81.1): prefer frames the local focus check would
+    # pass. The buffer offers up to eight different moments, and frame_selector
+    # favours big birds, which on this camera are often closer to the lens than
+    # it can focus. An s7 frame the focus check calls soft or blurred can never
+    # post, so spending the VLM call on it wastes the cycle. Read-only peek, so
+    # the focus judge's learned static map is untouched. When no candidate
+    # passes (or the judge abstains), rank all of them as before.
+    pool = candidates
+    focus_cfg = camera_cfg.get("focus_check") or {}
+    if (buffer_info.get("source") == "rolling_buffer" and focus_cfg.get("enabled")
+            and (hunt_cfg.get("rolling_buffer") or {}).get("prefer_in_focus", True)
+            and len(candidates) > 1):
+        # Same state dir run_cycle uses (repo_root/archive_root/../cache), so
+        # whichever call builds the per-camera judge first, it loads the same
+        # learned static map.
+        archive_root = Path(__file__).resolve().parents[2] / cfg.get("archive_root", "data/archive")
+        judge = focus_judge_for(camera_name, focus_cfg, archive_root.parent / "cache")
+        verdicts = [judge.peek(c.image_bgr).verdict for c in candidates]
+        in_focus = [c for c, v in zip(candidates, verdicts) if v in ("sharp", None)]
+        buffer_info = {**buffer_info,
+                       "in_focus": sum(v == "sharp" for v in verdicts)}
+        if in_focus:
+            pool = in_focus
+
+    selection = select_best(pool)
     winner = selection.candidate
 
     if presence_enabled and not any_present and not abstained:
@@ -1025,8 +1049,10 @@ def _hunt_capture(camera_name: str, camera_cfg: dict, cfg: dict,
         "presence": winner.presence,
         "hunt": {
             "burst_size": len(frames),
-            "considered": selection.considered,
-            "picked": selection.index,
+            "considered": len(candidates),
+            # Index into ALL candidates, by identity: Candidate holds numpy
+            # arrays, so dataclass == / list.index would raise.
+            "picked": next(i for i, c in enumerate(candidates) if c is winner),
             "score": round(selection.score, 3),
             "present": any_present,
             "abstained": abstained,

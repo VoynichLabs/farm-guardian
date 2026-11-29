@@ -19,7 +19,9 @@
 #          the judge picking the one crisp close-up out of a run of soft
 #          frames; the burst fallback when the buffer has nothing fresh; the
 #          picker preferring a bird at the lens over a distant one; and every
-#          SQLite connection in store/retention closed after use.
+#          SQLite connection in store/retention closed after use; and
+#          (v2.81.1) the buffer picker passing over a frame the focus check
+#          would demote, with the focus judge's static map left untouched.
 #
 #          Runs as a plain script, the package convention (no pytest):
 #            venv/bin/python -m tools.pipeline.test_frame_buffer
@@ -437,6 +439,65 @@ def test_deep_buffer_is_thinned_to_max_candidates():
         server.close()
         cap.join(timeout=5)
         orchestrator._LAST_TAKEN_SEQ.pop("t-deep", None)
+
+
+def _noisy_with_defocused_patch(seed: int) -> bytes:
+    """Fine per-pixel noise (very high whole-frame Laplacian) with the bottom
+    40% replaced by heavily defocused block texture: the frame the old picker
+    would rank first on sharpness, and the focus check calls blurred."""
+    rng = np.random.default_rng(seed)
+    img = rng.integers(40, 215, size=(HEIGHT, WIDTH, 3), dtype=np.uint8)
+    cut = int(HEIGHT * 0.6)
+    img[cut:] = cv2.GaussianBlur(_texture(seed + 1), (0, 0), 4.0)[cut:]
+    return _jpeg(img)
+
+
+def _run_focus_pick(prefer_in_focus: bool) -> dict:
+    from tools.pipeline import focus_check
+    crisp, defocused = _crisp(60), _noisy_with_defocused_patch(61)
+    assert _laplacian(defocused) > _laplacian(crisp)
+    judge = focus_check.FocusJudge(state_path=None)
+    for i in range(focus_check.WARMUP_FRAMES):
+        judge.judge(cv2.imdecode(np.frombuffer(_crisp(200 + i), np.uint8), cv2.IMREAD_COLOR))
+    assert judge.peek(cv2.imdecode(np.frombuffer(defocused, np.uint8), 1)).verdict == "blurred"
+    assert judge.peek(cv2.imdecode(np.frombuffer(crisp, np.uint8), 1)).verdict == "sharp"
+    focus_check._JUDGES["t-focus"] = judge
+    server = _PhoneServer([defocused, crisp], shot_frame=crisp)
+    stop = threading.Event()
+    buf = RollingFrameBuffer()
+    cap = ContinuousCapture("t-focus", server.base, buf, stop)
+    cfg = _camera_cfg(server.base)
+    cfg["focus_check"] = {"enabled": True}
+    cfg["hunt"]["rolling_buffer"]["prefer_in_focus"] = prefer_in_focus
+    orchestrator._ROLLING_CAPTURE["t-focus"] = cap
+    orchestrator._LAST_TAKEN_SEQ.pop("t-focus", None)
+    cap.start()
+    try:
+        assert _wait_until(lambda: buf.latest_seq >= 2)
+        frames_seen_before = judge._frames_seen
+        out = orchestrator._hunt_capture("t-focus", cfg, _GLOBAL_CFG, cfg["hunt"])
+        assert judge._frames_seen == frames_seen_before  # peek never learns
+        out["_crisp"], out["_defocused"] = crisp, defocused
+        return out
+    finally:
+        stop.set()
+        server.close()
+        cap.join(timeout=5)
+        orchestrator._ROLLING_CAPTURE.pop("t-focus", None)
+        orchestrator._LAST_TAKEN_SEQ.pop("t-focus", None)
+        focus_check._JUDGES.pop("t-focus", None)
+
+
+def test_buffer_picker_prefers_frames_the_focus_check_passes():
+    """v2.81.1: an out-of-focus frame that wins on raw sharpness is passed
+    over for an in-focus one, because an s7 frame the focus check demotes can
+    never post."""
+    without = _run_focus_pick(prefer_in_focus=False)
+    assert without["jpeg_bytes"] == without["_defocused"]
+    with_pref = _run_focus_pick(prefer_in_focus=True)
+    assert with_pref["jpeg_bytes"] == with_pref["_crisp"]
+    assert with_pref["hunt"]["in_focus"] == 1 and with_pref["hunt"]["picked"] == 1
+    assert with_pref["hunt"]["considered"] == 2
 
 
 def test_picker_prefers_a_bird_at_the_lens_over_a_distant_one():

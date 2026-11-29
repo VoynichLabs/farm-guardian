@@ -186,6 +186,7 @@
      "max_frames": 24,
      "max_age_seconds": 20.0,
      "max_candidates": 8,
+     "prefer_in_focus": true,
      "wait_seconds": 3.0,
      "focus_refresh_seconds": 0.0,
      "focus_settle_seconds": 2.0,

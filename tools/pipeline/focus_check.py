@@ -1,5 +1,5 @@
-# Author: Claude Opus 5.5
-# Date: 02-October-2026
+# Author: Claude Opus 5.5 (edits 29-Nov-2026 — read-only FocusJudge.peek() so the rolling-buffer picker can prefer in-focus frames without feeding the static map, v2.81.1)
+# Date: 02-October-2026 (last touched 29-Nov-2026)
 # PURPOSE: Decide from PIXELS whether a frame has a large out-of-focus patch,
 #          so a bird jammed against the lens (inside the phone's minimum focus
 #          distance) or smeared by motion stops being scored and posted as a
@@ -213,6 +213,33 @@ class FocusJudge:
             temp_path.replace(self._state_path)
         except Exception as exc:
             log.warning("focus: could not persist static map (%s)", exc)
+
+    def peek(self, image_bgr) -> FocusVerdict:
+        """Same verdict as judge(), but read-only: the static map is neither
+        updated nor persisted. Used by the rolling-buffer picker
+        (orchestrator._hunt_capture) to rank up to eight candidates a cycle.
+        Feeding all of them into the static map would make it learn several
+        times faster than it was tuned for. Abstains while warming up or on
+        any failure. Never raises."""
+        with self._lock:
+            if self._frames_seen < WARMUP_FRAMES or self._static_level is None:
+                return FocusVerdict(None, reason="warming_up")
+            static = self._static_level > STATIC_LEVEL
+        try:
+            soft, flat = tile_states(image_bgr)
+            if static.shape != soft.shape:
+                return FocusVerdict(None, reason="geometry_changed")
+            tiles = largest_soft_region(soft, flat, static)
+        except Exception as exc:
+            return FocusVerdict(None, reason=f"measure_error: {exc}")
+        area_pct = round(100.0 * tiles / soft.size, 1)
+        if area_pct >= self._blurred_area_pct:
+            verdict = "blurred"
+        elif area_pct >= self._soft_area_pct:
+            verdict = "soft"
+        else:
+            verdict = "sharp"
+        return FocusVerdict(verdict, soft_area_pct=area_pct)
 
     def judge(self, image_bgr) -> FocusVerdict:
         """Judge one frame and fold it into the static map. Never raises."""
