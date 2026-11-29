@@ -18,6 +18,10 @@ Hawks and ground predators (fox, raccoon, bobcat, coyote) are killing chickens a
 | Processing | Mac Mini M4 Pro (64GB) | YOLO inference, vision model, all local AI |
 | Vision Model | GLM-4.6V-Flash via LM Studio | Species refinement (hawk vs chicken) at localhost:1234 |
 
+**Network (29-Nov-2026):** two NVIDIA DGX Spark boxes are due to join the farm LAN on Ethernet cables
+to the router on 29-Nov-2026 (not yet on the LAN at the 18:33 EST check). They are not part of Guardian. Their LAN addresses come from DHCP: fixed
+addresses are planned, not reserved.
+
 ## Architecture (v2)
 
 ```

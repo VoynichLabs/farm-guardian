@@ -113,8 +113,14 @@ SM-G930F). Plug into the Mini and ask:
 ```bash
 adb shell dumpsys wifi | grep -m1 mWifiInfo      # which SSID?
 adb shell ip -4 addr show wlan0                  # .249 = right net, anything else = wrong net
-adb shell ping -c2 192.168.0.10                  # 100% loss to the Mini = CLIENT ISOLATION
+ipconfig getifaddr en1                           # on the Mini: its CURRENT Wi-Fi address (must print one)
+adb shell ping -c2 <that-address>                # 100% loss to the Mini = CLIENT ISOLATION
 ```
+
+Read the Mini's address fresh every time and do not hardcode it: the Mini is on Wi-Fi with a
+rotating private address (`.181` on 29-Nov-2026; the old `.10` is a dead reservation), so a stale
+target fails and looks exactly like client isolation. If the first line prints nothing, stop: the
+Mini is not on Wi-Fi and this test means nothing.
 
 **✅ ROOT CAUSE FIXED 25-Aug-2026 (v2.71.6) — this should not recur.** The reason `.249` was ever
 held by a fragile static-IP-on-the-phone is that the router's reservation pointed at the
@@ -123,11 +129,14 @@ held by a fragile static-IP-on-the-phone is that the router's reservation pointe
 Private unattended, took `.249` by reservation in ~5s, and IP Webcam auto-started. See
 [`docs/25-Aug-2026-router-dhcp-reservation-fix.md`](docs/25-Aug-2026-router-dhcp-reservation-fix.md).
 
-**⛔ ROUTER WORK IS OURS, NOT BOSS'S.** He is non-technical and has said so explicitly — never
-hand him a router procedure or wait on his approval for one. Use
-`tools/router/dhcp_reservations.py`. **Password is `Bubba123`; the older
-`~/bubba-workspace/tools/router/` scripts hardcode `118Oplas`, which is WRONG, and ten failed
-logins lock the router for two hours.**
+**⛔ ROUTER WORK: BUBBA OWNS THE FARM NETWORK (Boss, 29-Nov-2026; replaces the 25-Aug "ours, never
+wait on him" wording).** Bubba may change router settings. Two limits: **router sign-in needs the
+Boss** (he signs in himself; agents do not type the router password), and **a standing hold from the
+Boss wins over this rule** — right now the DGX Spark DHCP reservations are ON HOLD until he says go.
+Signing in is the one step the Boss does himself; never hand him any other router procedure to carry
+out. The reservation tool is `tools/router/dhcp_reservations.py`. **Agents never type or store the
+router password (removed from this public file 29-Nov-2026). The older `~/bubba-workspace/tools/router/`
+scripts carry a wrong password, and ten failed logins lock the router for two hours.**
 
 **Historical fix (if it somehow recurs): FORGET the guest network so Private is the only saved
 SSID.** The static `.249` used to be stored **per saved network** on the Private entry, so it
@@ -935,7 +944,7 @@ The fast facts you cannot afford to be wrong about:
   ```
   If port 8554 isn't open anywhere on the /24, GWTC is off-network — **wait 3 minutes and re-probe before escalating** (the WiFi watchdog usually clears it autonomously; see the 3-minute-wait rule above).
 - **SSH into GWTC** (once you've found its IP): `ssh -o StrictHostKeyChecking=no markb@<ip>` — Bubba's `id_ed25519` is in `C:\ProgramData\ssh\administrators_authorized_keys` on the laptop.
-- **Router admin is read-only by default.** Never change router settings without Boss approval. Terry Kath rule: if you change something that kills connectivity to Bubba, you lose the ability to be told to undo it.
+- **Router changes: Bubba owns the farm network (Boss, 29-Nov-2026)** and may change router settings, but router sign-in needs the Boss, and a standing Boss hold wins (the DGX Spark reservations are on hold). See the router-work rule near the top of this file. Terry Kath rule still applies: if you change something that kills connectivity to Bubba, you lose the ability to be told to undo it.
 
 ## Multi-Machine Claude Orchestration — USE THIS WHEN A TASK NEEDS HANDS ON ANOTHER BOX
 
@@ -959,9 +968,9 @@ ssh -i ~/.ssh/id_ed25519 markb@192.168.0.50 'c -p "Granular task description her
 |---|---|---|
 | Mac Mini (Bubba) | local — you're already here | yes (this is the orchestrator most of the time) |
 | MacBook Air | `ssh -i ~/.ssh/id_ed25519 markb@192.168.0.50` | yes — `c` alias, OAuth-logged-in |
-| **`farm-pi5`** (Birdcatraz camera host) | `ssh -i ~/.ssh/id_ed25519 markb@192.168.0.17` | not installed — bare OS as of 05-Aug-2026. Debian 13 trixie, Pi 5 4 GB. sudo needs the password (`echo 12345 \| sudo -S …`). **Both USB cameras live here now.** See [`docs/05-Aug-2026-birdcatraz-pi5-bringup-log.md`](docs/05-Aug-2026-birdcatraz-pi5-bringup-log.md) |
+| **`farm-pi5`** (Birdcatraz camera host) | `ssh -i ~/.ssh/id_ed25519 markb@192.168.0.17` | not installed — bare OS as of 05-Aug-2026. Debian 13 trixie, Pi 5 4 GB. sudo needs a password (not recorded in this public repo). **Both USB cameras live here now.** See [`docs/05-Aug-2026-birdcatraz-pi5-bringup-log.md`](docs/05-Aug-2026-birdcatraz-pi5-bringup-log.md) |
 | Gateway laptop (GWTC) | `ssh -o StrictHostKeyChecking=no markb@192.168.0.69` (IP moved from `.68`; rediscover via /24 sweep on `:8554`) | yes — pinned `c.cmd`. **🔴 Its camera is fully retired from Guardian (10-Aug-2026, see Camera 4) — Boss no longer wants it, unrelated to the dead-webcam hardware issue.** Also currently unreachable at the network level (confirmed 10-Aug-2026: SSH and MediaMTX both closed, ARP-incomplete, no host on the /24 answering :8554) — a separate, likely transient issue from the permanent camera retirement |
-| MSI Katana 15 HX (Boss's machine) | `ssh markb@192.168.0.4` — **IP drifted from `.3` to `.4`** (MAC `fc:6d:77:b8:e8:db`, verified 23-Jul-2026). Windows: default shell is cmd.exe, so wrap commands in `powershell -NoProfile -Command "..."` | yes |
+| MSI Katana 15 HX (Boss's machine) | `ssh markb@msi` (tailnet node `msi`, stable; addresses are in Bubba's private map) — LAN address is back on **`.3`** (live 29-Nov-2026: Katana MAC `fc:6d:77:b8:e8:db` at `.3`, SSH port open; nothing answers on `.4`, the 23-Jul-2026 value). No reservation, so the LAN address can move again; prefer the tailnet address. Windows: default shell is cmd.exe, so wrap commands in `powershell -NoProfile -Command "..."` | yes |
 | Larry's MSI laptop (Dominator) | `ssh -o StrictHostKeyChecking=no user@192.168.0.194` | box answers SSH, but its camera services are down (likely sitting at the Windows login screen — AtLogOn tasks need an interactive login). Verify before relying on it |
 | Egon's Linode | ~~`ssh … euclid@172.104.147.157`~~ | **DECOMMISSIONED per Boss.** The IP still answered SSH on 2026-07-22 — if the instance was actually deleted, that address now belongs to a stranger. **Do not SSH credentials at it** until someone confirms in the Linode dashboard |
 
@@ -1005,7 +1014,7 @@ Linux** — that is the specific thing the plan says not to do.
 
 ## Environment
 
-- **Machine:** Mac Mini M4 Pro, 14-core, 64GB RAM, macOS 26.3. **LAN IP `192.168.0.10`** (drifted 22-Aug-2026 during the new-internet install; was `.217`, `.54`, and `.71` before that — grep any doc still citing those. Verify with `ifconfig | grep "inet 192"` rather than trusting this line.)
+- **Machine:** Mac Mini M4 Pro, 14-core, 64GB RAM, macOS 26.3. **On Wi-Fi (en1) with a rotating private MAC, so its LAN address moves** (`192.168.0.181` live on 29-Nov-2026; earlier `.184`, `.217`, `.54`, `.71`). The `.10` reservation is on the hardware MAC and is dead while private addressing is on — do not use `.10`. From other machines use `mini.local` or the tailnet node `mini`; on the Mini itself read the live address with `ipconfig getifaddr en1`.
 - **Python:** 3.13 (Homebrew)
 
 > ⚠️ **Cameras and hosts move around constantly.** Boss rearranges hardware whenever it suits him — there is no "final setup" and this table is a point-in-time snapshot, not a contract. **Always verify against the live configs and a probe before trusting any row here.** Fast check:

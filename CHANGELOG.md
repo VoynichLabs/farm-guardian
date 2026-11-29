@@ -4,6 +4,18 @@ All notable changes to Farm Guardian are documented here. Follows [Semantic Vers
 
 ## [Unreleased] - 2026-08-01
 
+### v2.82.1 — network facts in the docs brought in line with the live farm LAN (Claude Opus 5.5 Medium) — 29-Nov-2026
+
+**Why:** the Boss put Bubba in charge of the farm network on 29-Nov-2026. A read-only survey that evening (live network, docs, services; 18:19 EST) found several network facts in this repo's docs that were out of date or contradicted each other. Docs only; no code or config change.
+**What:**
+- `CLAUDE.md`: the Mac Mini is on Wi-Fi with a rotating private address (`.181` live on 29-Nov-2026); the `.10` it cited is a dead reservation. Readers are pointed at `mini.local` or tailnet node `mini`. The S7 client-isolation ping test now pings the Mini's live address instead of `.10`, which would have looked like isolation. The Katana SSH line moves from `.4` (nothing answers) to the stable tailnet node `msi`, noting the LAN address is back on `.3`. The router rule (top of file and the "Router admin" bullet) now says Bubba owns the farm network and may change router settings, router sign-in needs the Boss, and standing Boss holds win (the DGX Spark reservations are on hold).
+- `HARDWARE_INVENTORY.md`: new dated top banner (six cameras; house-yard `.88` and duo2 `.155`, reserved per the 25-Aug dump; `usb-webcam-1080p` on `farm-pi5`; Larry's Dominator no longer a camera host; rotating Mini address) plus a pointer to Bubba's private network map. The 22-Jul correction rows, the June `.89`/`.156` note, and the duo2, usb-cam, s7-cam, Mac Mini and Dominator rows are corrected in place with the history kept, so the file stops contradicting its own banners.
+- `CLOUDFLARE_TUNNEL.md`: the tunnel runs over QUIC (live plist and process, 29-Nov-2026); the April HTTP/2 fix is kept as history and as the fallback.
+- `README.md`: short Network note that the two DGX Sparks are due to join the farm LAN on cables on 29-Nov-2026, addresses planned but not reserved.
+**Known stale, not changed in this pass:** retired GWTC (10-Aug-2026) is still hardcoded at `192.168.0.68` in `tools/flock-response/playback.py:38`, `tools/flock-response/deploy/push-sounds-to-gwtc.sh:13` and `deploy/s7-settings-watchdog/com.farmguardian.s7-settings-watchdog.plist:20` (that watchdog is also retired and not loaded). `.68` is back in the open DHCP pool, so rerunning any of them could hit whatever device holds it now.
+**Not confirmed live:** the `.88`/`.155` router reservations (needs a router sign-in, which is the Boss's).
+**Removed from this public repo's current docs:** the plaintext router password and the farm-pi5 sudo password in `CLAUDE.md` (both remain in git history; rotation is the Boss's call).
+
 ### v2.82.0 — S7 capture rate: quality 85 on the video stream, measured (Claude Opus 5.5) — 29-Nov-2026
 
 **Why:** Bubba and chiefkeith asked for the fastest frame rate the S7 can actually reach, measured rather than assumed. With the pipeline paused, a 24-cell matrix (resolution × JPEG quality × `/video` vs `/shot.jpg` vs 2-3 parallel requests, counting unique frames) showed JPEG quality is the only lever that matters. At quality 99 every method tops out near 0.7 fps (~1.7 MB frames). At quality 85, `/video` gives ~3.6 fps (~0.5 MB). 720p is no faster than 1080p at the same quality, and parallel `/shot.jpg` requests mostly return the same frame twice. At quality 85 vs 99, sharpness (−2% Laplacian) and the focus check (0.2% vs 0.2% soft area, 0/9 vs 0/9 flagged) are unchanged, and a 100% crop shows no visible difference.

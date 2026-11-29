@@ -79,7 +79,18 @@ ingress:
 
 ---
 
-## Root Cause (Resolved 04-April-2026)
+## Current protocol: QUIC (checked live 29-Nov-2026)
+
+**The tunnel runs over QUIC today, not HTTP/2.** On 29-Nov-2026 the installed LaunchAgent
+(`com.cloudflare.tunnel.farm-guardian`, plist last modified 13-Apr-2026) and the running
+`cloudflared` process both use `--protocol quic`, the tunnel log shows only QUIC connections, and
+`https://guardian.markbarney.net/api/v1/status` returns 200. QUIC kept working through the
+22-Aug-2026 ISP change (per that day's install plan). The HTTP/2 section below is history of the April fix; if QUIC is ever
+blocked again, `--protocol http2` is the known fallback. The switch back to QUIC on 13-Apr-2026 was deliberate
+(CHANGELOG v2.24.1): HTTP/2 was causing stream-closed drops on camera frames, so expect that again if
+you fall back.
+
+## Root Cause (Resolved 04-April-2026) — history, see "Current protocol" above
 
 QUIC connections on UDP port 7844 were being blocked — likely by the home router (TP-Link Archer AX55)
 or ISP. Switching to `--protocol http2` (TCP port 443) fixed it immediately. All 4 connections
@@ -94,7 +105,7 @@ had this flag but hadn't been reloaded after it was added.
 
 ### Quick test
 ```bash
-cloudflared tunnel --protocol http2 run --token "$CLOUDFLARE_TUNNEL_TOKEN"
+cloudflared tunnel --protocol quic run --token "$CLOUDFLARE_TUNNEL_TOKEN"   # live setting on 29-Nov-2026; use http2 only if QUIC is blocked
 ```
 
 ### As a LaunchAgent (persistent, survives reboot)
@@ -112,7 +123,7 @@ Create `~/Library/LaunchAgents/com.cloudflare.tunnel.farm-guardian.plist`:
         <string>tunnel</string>
         <string>--no-autoupdate</string>
         <string>--protocol</string>
-        <string>http2</string>
+        <string>quic</string>  <!-- live value 29-Nov-2026; was http2 during the 04-Apr-2026 fix -->
         <string>run</string>
         <string>--token</string>
         <string>PASTE_TUNNEL_TOKEN_HERE</string>
@@ -234,7 +245,7 @@ export CLOUDFLARE_TUNNEL_TOKEN="<stored in ~/.zshrc on Mac Mini>"
 
 ## Next Steps
 
-1. ~~**Try `--protocol http2`**~~ — DONE, this was the fix
+1. ~~**Try `--protocol http2`**~~ — DONE, this was the April fix (the live tunnel runs QUIC as of 29-Nov-2026; its plist was last modified 13-Apr-2026)
 2. ~~**LaunchAgent**~~ — DONE, tunnel persists across reboots via `com.cloudflare.tunnel.farm-guardian.plist`
 3. **Add auth** — Cloudflare Access (free tier) or Guardian-side basic auth before the dashboard goes fully public
 4. **Live Cam page** — Add to `farm.markbarney.net` (VoynichLabs/farm-2026 repo)
