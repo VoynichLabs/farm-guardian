@@ -212,3 +212,12 @@ both times). To undo v2.82.0, delete `phone_settings` from the config,
 kickstart the pipeline, and run
 `curl 'http://192.168.0.249:8080/settings/quality?set=99'`. Then check that
 `/status.json` shows `"quality": "99"`.
+
+**Live result after v2.82.0 (deployed 12:22 EST, watched 12:22-12:33, pipeline
+and Guardian both running):** capture held 1.86-2.48 fps every minute
+(it was 0.03-0.9 at quality 99, with stalls). Judged 11.2 frames/min, 15
+strong, 9 gems posted (49/h; small sample), focus check demoted 1% of judged
+frames, 0 burst fallbacks, 0 new errors. Daemon fds flat at 12, RSS ~0.9 GB,
+no Guardian S7 snapshot misses. Live rate is below the 3.6 fps measured with
+the pipeline paused because Guardian's `/photo.jpg` poll and the pipeline's
+own fallback traffic share the same saturated link (phone ping 120-270 ms).
