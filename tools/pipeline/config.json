@@ -182,6 +182,9 @@
     "rolling_buffer": {
      "enabled": true,
      "capture_mode": "mjpeg",
+     "phone_settings": {
+      "quality": "85"
+     },
      "video_path": "/video",
      "max_frames": 24,
      "max_age_seconds": 20.0,

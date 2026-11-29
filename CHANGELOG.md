@@ -4,6 +4,13 @@ All notable changes to Farm Guardian are documented here. Follows [Semantic Vers
 
 ## [Unreleased] - 2026-08-01
 
+### v2.82.0 — S7 capture rate: quality 85 on the video stream, measured (Claude Opus 5.5) — 29-Nov-2026
+
+**Why:** Bubba and chiefkeith asked for the fastest frame rate the S7 can actually reach, measured rather than assumed. With the pipeline paused, a 24-cell matrix (resolution × JPEG quality × `/video` vs `/shot.jpg` vs 2-3 parallel requests, counting unique frames) showed JPEG quality is the only lever that matters. At quality 99 every method tops out near 0.7 fps (~1.7 MB frames). At quality 85, `/video` gives ~3.6 fps (~0.5 MB). 720p is no faster than 1080p at the same quality, and parallel `/shot.jpg` requests mostly return the same frame twice. At quality 85 vs 99, sharpness (−2% Laplacian) and the focus check (0.2% vs 0.2% soft area, 0/9 vs 0/9 flagged) are unchanged, and a 100% crop shows no visible difference.
+**What:** `ContinuousCapture` takes `phone_settings` and re-applies them with `/settings/<name>?set=<value>` on every connect. `s7-cam.hunt.rolling_buffer.phone_settings` is `{"quality": "85"}`, resolution unchanged. Full table and revert path: `docs/plans/29-Nov-2026-s7-rolling-buffer-capture.md`.
+**Revert:** remove `phone_settings`, kickstart the pipeline, then `curl 'http://192.168.0.249:8080/settings/quality?set=99'` and confirm `/status.json`.
+**Tests:** `test_phone_settings_are_applied_before_capture`. All pipeline tests pass.
+
 ### v2.81.1 — rolling-buffer picker prefers frames the focus check passes (Claude Opus 5.5) — 29-Nov-2026
 
 **Why:** in the first 9 minutes of v2.81.0 the local focus check demoted 64% of the S7 frames sent to the VLM (27% soft, 37% blurred), against about 7% in the morning, and nothing posted. The frames showed why: hens sitting closer to the lens than the phone can focus, with the background sharp. The picker now sees up to eight different moments instead of three near-identical ones, and `frame_selector` favours big birds, so it kept choosing the bird too close to focus. A live A/B on the same scene (10 `/shot.jpg` frames with no AF trigger vs 10 taken 2 s after a `/focus` trigger) showed no real difference: 8/10 vs 7/10 soft. So the focus trigger was not the cause, and the rolling capture still does not trigger AF.

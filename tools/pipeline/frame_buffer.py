@@ -1,4 +1,4 @@
-# Author: Claude Opus 5.5 (Bubba sub-agent)
+# Author: Claude Opus 5.5 (Bubba sub-agent; edits 29-Nov-2026 — phone_settings applied on every connect, v2.82.0)
 # Date: 29-November-2026
 # PURPOSE: Continuous capture into a short in-memory rolling buffer, so the
 #          s7-cam judge picks its one VLM frame from EVERYTHING the phone
@@ -42,7 +42,12 @@
 #          What the phone sustains (same day, daemon running): ~2 MB frames at
 #          IP Webcam quality 99, /video MJPEG 0.45-0.63 fps vs /shot.jpg
 #          polling 0.11 fps under the same contention. Wi-Fi throughput is the
-#          ceiling, not the camera. See
+#          ceiling, not the camera. v2.82.0 measured the ceiling with the
+#          pipeline paused: quality 99 gives ~0.7 fps by any method, quality 85
+#          gives ~3.6 fps on /video, and parallel /shot.jpg requests mostly
+#          return duplicate frames. ContinuousCapture can therefore apply
+#          IP Webcam settings (phone_settings, e.g. {"quality": "85"}) each
+#          time it connects, so a phone restart cannot silently undo them. See
 #          docs/plans/29-Nov-2026-s7-rolling-buffer-capture.md.
 #
 # SRP/DRY check: Pass — single responsibility is "keep the last few seconds of
@@ -274,7 +279,8 @@ class ContinuousCapture(threading.Thread):
                  connect_timeout: float = 5.0, read_timeout: float = 15.0,
                  focus_refresh_seconds: float = 0.0, focus_settle_seconds: float = 2.0,
                  stats_interval_seconds: float = 60.0,
-                 max_backoff_seconds: float = 30.0):
+                 max_backoff_seconds: float = 30.0,
+                 phone_settings: Optional[dict] = None):
         super().__init__(name=f"rolling-{camera_name}", daemon=True)
         if capture_mode not in ("mjpeg", "shot"):
             raise ValueError(f"unknown capture_mode {capture_mode!r}")
@@ -290,6 +296,9 @@ class ContinuousCapture(threading.Thread):
         self._focus_settle = float(focus_settle_seconds)
         self._stats_interval = float(stats_interval_seconds)
         self._max_backoff = float(max_backoff_seconds)
+        # IP Webcam settings re-applied on every (re)connect, e.g.
+        # {"quality": "85"}. Empty = leave the phone alone.
+        self.phone_settings = {str(k): str(v) for k, v in (phone_settings or {}).items()}
         self._last_focus = 0.0
         self.reconnects = 0
         self.dropped_settling = 0
@@ -367,12 +376,29 @@ class ContinuousCapture(threading.Thread):
                 resp.raise_for_status()
                 self._accept(resp.content)
 
+    def _apply_phone_settings(self, session: requests.Session) -> None:
+        """GET /settings/<name>?set=<value> for each configured setting.
+        Done on every connect because the phone forgets nothing on its own but
+        a reinstall or reset of the IP Webcam app would; re-applying is cheap
+        and idempotent. A failure is logged and capture carries on with
+        whatever the phone has."""
+        for name, value in self.phone_settings.items():
+            try:
+                with session.get(f"{self.base_url}/settings/{name}",
+                                 params={"set": value}, timeout=self._timeouts) as resp:
+                    resp.raise_for_status()
+            except requests.RequestException as e:
+                log.warning("%s: could not set phone %s=%s (%s)", self.camera_name, name, value, e)
+        if self.phone_settings:
+            log.info("%s: phone settings applied %s", self.camera_name, self.phone_settings)
+
     def run(self) -> None:
         backoff = 1.0
         while not self._stop_event.is_set():
             started = time.monotonic()
             try:
                 with requests.Session() as session:
+                    self._apply_phone_settings(session)
                     if self.capture_mode == "mjpeg":
                         self._run_mjpeg(session)
                     else:

@@ -120,6 +120,7 @@ class _PhoneServer:
         self.loop = loop
         self.video_connections = 0
         self.shot_requests = 0
+        self.settings_requests: list[str] = []
         self._closing = threading.Event()
         owner = self
 
@@ -154,6 +155,13 @@ class _PhoneServer:
                     self.send_header("Content-Length", str(len(body)))
                     self.end_headers()
                     self.wfile.write(body)
+                    return
+                if self.path.startswith("/settings/"):
+                    owner.settings_requests.append(self.path)
+                    self.send_response(200)
+                    self.send_header("Content-Length", "2")
+                    self.end_headers()
+                    self.wfile.write(b"ok")
                     return
                 if self.path == "/focus":
                     self.send_response(200)
@@ -315,6 +323,24 @@ def test_continuous_capture_mjpeg_fills_buffer():
         assert _wait_until(lambda: buf.latest_seq >= 6)
         assert [f.jpeg_bytes for f in buf.frames_since(0)] == frames
         assert server.video_connections == 1 and cap.reconnects == 0
+    finally:
+        stop.set()
+        server.close()
+        cap.join(timeout=5)
+
+
+def test_phone_settings_are_applied_before_capture():
+    """v2.82.0: configured IP Webcam settings are sent on connect."""
+    frames = [_crisp(70 + i) for i in range(2)]
+    server = _PhoneServer(frames, shot_frame=frames[0])
+    stop = threading.Event()
+    buf = RollingFrameBuffer()
+    cap = ContinuousCapture("test-cam", server.base, buf, stop,
+                            phone_settings={"quality": 85})
+    cap.start()
+    try:
+        assert _wait_until(lambda: buf.latest_seq >= 2)
+        assert server.settings_requests == ["/settings/quality?set=85"]
     finally:
         stop.set()
         server.close()

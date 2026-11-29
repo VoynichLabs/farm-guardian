@@ -138,3 +138,77 @@ Memory bound: `max_frames` 24 × ~2 MB ≈ 50 MB worst case, with max age 20 s.
 - Full: `git revert` the merge commit on main, push, and check out the
   pre-merge main commit noted at deploy time. Then kickstart the pipeline.
   Do not restart `com.farmguardian.guardian`.
+
+## Frame-rate ceiling (measured 29-Nov-2026 12:12-12:21 EST, pipeline paused)
+
+Asked for by Bubba / chiefkeith: test the real ceiling, don't assume it. The
+pipeline daemon was booted out of launchd during the tests and bootstrapped
+again afterwards (paused 12:11:58-12:18:48 and 12:19:23-12:20:55). Guardian's
+own `/photo.jpg` poll every 3 s kept running (it must not be restarted), so
+these are the rates the pipeline can actually get. Each cell is a 15 s test.
+"Unique fps" counts distinct frames by hash, so parallel requests that get the
+same frame back twice are not counted twice.
+
+| video_size | quality | method | unique fps | raw fps | avg frame |
+|---|---|---|---|---|---|
+| 1920x1080 | 99 | /video | 0.67 | 0.67 | 1617 KB |
+| 1920x1080 | 99 | /shot.jpg x1 | 0.74 | 0.74 | 1777 KB |
+| 1920x1080 | 99 | /shot.jpg x2 parallel | 0.44 | 0.88 | 1676 KB |
+| 1920x1080 | 99 | /shot.jpg x3 parallel | 0.95 | 1.20 | 1573 KB |
+| 1920x1080 | 85 | /video | **3.60** | 3.60 | 486 KB |
+| 1920x1080 | 85 | /shot.jpg x1 | 2.96 | 2.96 | 432 KB |
+| 1920x1080 | 85 | /shot.jpg x2 parallel | 1.89 | 3.00 | 505 KB |
+| 1920x1080 | 85 | /shot.jpg x3 parallel | 1.28 | 3.07 | 468 KB |
+| 1920x1080 | 70 | /video | 4.40 | 4.40 | 376 KB |
+| 1920x1080 | 70 | /shot.jpg x1 | 3.31 | 3.31 | 379 KB |
+| 1920x1080 | 70 | /shot.jpg x2 parallel | 1.71 | 3.43 | 374 KB |
+| 1920x1080 | 70 | /shot.jpg x3 parallel | 1.57 | 2.39 | 348 KB |
+| 1920x1080 | 50 | /video | 2.77 | 2.77 | 222 KB |
+| 1920x1080 | 50 | /shot.jpg x1 | 3.85 | 3.85 | 227 KB |
+| 1920x1080 | 50 | /shot.jpg x2 parallel | 3.63 | 5.41 | 242 KB |
+| 1920x1080 | 50 | /shot.jpg x3 parallel | 2.46 | 6.46 | 210 KB |
+| 1280x720 | 99 | /video | 1.67 | 1.67 | 819 KB |
+| 1280x720 | 99 | /shot.jpg x1 | 1.77 | 1.77 | 823 KB |
+| 1280x720 | 99 | /shot.jpg x2 parallel | 1.06 | 1.99 | 813 KB |
+| 1280x720 | 99 | /shot.jpg x3 parallel | 0.91 | 1.46 | 917 KB |
+| 1280x720 | 85 | /video | 3.73 | 3.73 | 341 KB |
+| 1280x720 | 85 | /shot.jpg x1 | 2.63 | 2.63 | 343 KB |
+| 1280x720 | 85 | /shot.jpg x2 parallel | 1.86 | 3.71 | 344 KB |
+| 1280x720 | 85 | /shot.jpg x3 parallel | 1.77 | 3.35 | 328 KB |
+
+A second, separate run of `/video` at quality 90 (827 KB frames) gave only
+0.79 fps; the link's throughput swings by about 2x minute to minute, so single
+cells are noisy. The pattern is not:
+
+- **JPEG quality is the lever.** At quality 99 every method tops out at
+  about 0.7 fps. Dropping to 85 cuts frames by about 3.5x and gives 3-3.6 fps.
+- **Resolution barely helps.** 720p at quality 85 (3.73 fps) is no faster
+  than 1080p at quality 85 (3.60 fps), and it costs pixels.
+- **Parallel requests don't help.** `/shot.jpg` returns the current frame, so
+  2-3 requests in flight mostly bring back the same frame. Unique fps goes
+  *down*.
+- **/video vs /shot.jpg:** about equal at quality 99. `/video` wins at
+  85 and 70 and needs only one connection. (Bubba's 11:40 test had /shot.jpg
+  ahead at 0.9 vs 0.4 fps, but that was with the old pipeline's bursts and
+  focus triggers competing on the same link.)
+
+**Image quality at 85 vs 99** (interleaved, 9 frames each, same scene):
+whole-frame Laplacian median 2898 vs 2967 (−2%), focus-check soft area
+median 0.2% vs 0.2%, 0/9 vs 0/9 frames flagged soft. A 100% crop
+side by side shows no visible difference. Frames shrink from ~1.9 MB to ~0.66 MB.
+
+**Decision (v2.82.0):** keep `/video` (one connection, best rate) and run the
+S7 at **quality 85**. That is the setting that clears the 2 fps target with
+margin and with no measurable cost to what the pipeline judges. Not 70: it is
+only ~20% faster for a bigger compression step. Resolution stays 1920x1080.
+The setting lives in `s7-cam.hunt.rolling_buffer.phone_settings` and is
+re-applied every time the capture thread connects, so a phone or app reset
+can't quietly undo it.
+
+**Revert path (verified):** the original values were recorded before
+testing (`video_size` 1920x1080, `quality` 99). Both test scripts restored
+them in a `finally` block and read them back from `/status.json` (REVERT OK
+both times). To undo v2.82.0, delete `phone_settings` from the config,
+kickstart the pipeline, and run
+`curl 'http://192.168.0.249:8080/settings/quality?set=99'`. Then check that
+`/status.json` shows `"quality": "99"`.
