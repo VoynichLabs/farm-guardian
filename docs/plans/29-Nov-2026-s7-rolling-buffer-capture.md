@@ -87,19 +87,49 @@ Memory bound: `max_frames` 24 × ~2 MB ≈ 50 MB worst case, with max age 20 s.
 ## TODOs
 
 1. [x] Measure baseline, phone frame rate, focus behaviour, fd leak.
-2. [ ] `frame_buffer.py` + unit tests (buffer bounds/ordering/age, MJPEG
+2. [x] `frame_buffer.py` + unit tests (buffer bounds/ordering/age, MJPEG
        framing, candidate sub-sampling).
-3. [ ] Wire into `_hunt_capture` and `run_daemon`; picker tests on real
+3. [x] Wire into `_hunt_capture` and `run_daemon`; picker tests on real
        `Candidate` objects.
-4. [ ] Close SQLite connections explicitly; regression test that a store call
+4. [x] Close SQLite connections explicitly; regression test that a store call
        leaves no open handle.
-5. [ ] Config, CHANGELOG v2.81.0, CLAUDE.md note.
-6. [ ] Run new and existing pipeline tests.
-7. [ ] Deploy: note rollback commit, merge to main, push, verify remote,
+5. [x] Config, CHANGELOG v2.81.0, CLAUDE.md note.
+6. [x] Run new and existing pipeline tests.
+7. [x] Deploy: note rollback commit, merge to main, push, verify remote,
        `launchctl kickstart -k gui/$(id -u)/com.farmguardian.pipeline`.
-8. [ ] Watch ≥10 min daylight: cycles ok, capture fps, judgments/min, gems
+8. [x] Watch ≥10 min daylight: cycles ok, capture fps, judgments/min, gems
        post, no new errors, fd count flat.
-9. [ ] Before/after numbers; clean up worktree + branch.
+9. [x] Before/after numbers; clean up worktree + branch.
+
+## Deploy log (29-Nov-2026, EST)
+
+- Pre-deploy main (rollback point): `2b25eed` (running code); v2.81.0 merged
+  as `ee7e776`, deployed 11:40. Old daemon held 232 fds at restart (limit 256).
+- v2.81.0, 11:41–11:50: 53 frames captured/min, 12.3 judged/min, 0 errors,
+  fds 13, 0 SQLite handles open. But the focus check demoted 64% of the judged
+  frames (hens closer to the lens than the phone can focus) and nothing posted.
+  A live A/B showed the `/focus` trigger made no real difference on that scene
+  (8/10 vs 7/10 soft).
+- v2.81.1 (`a38cd24`, deployed 11:50): the picker prefers frames the focus
+  check passes. Measured 11:51-12:10 against the 07:30-11:30 morning baseline:
+
+  | metric | before | after |
+  |---|---|---|
+  | frames captured / min | 14.5 (3 at a time) | 30.1 (continuous) |
+  | frames judged / min | 4.85 | 8.84 |
+  | gems posted / hour | 21.0 | 44.2 (14 in 19 min, small sample) |
+  | focus check demotes | ~7% | 18% |
+  | daemon open fds | 122-232, climbing | 12-13, flat |
+  | s7 errors | 5 in 4 h ("Too many open files") | 0 |
+
+- Stream rate swings between 0.6-0.9 fps and short stalls (0.03-0.14 fps
+  minutes). The phone's ping on the LAN is 110-220 ms, so its Wi-Fi is
+  saturated. During stalls the burst fallback covered 3 cycles. Guardian's own
+  S7 snapshot missed once (11:53:29, same moment as a stream read timeout);
+  it missed none in the morning.
+- Open questions for the Boss: posting roughly doubled because the posting
+  gate is untouched and the judge sees more good frames. The phone's JPEG
+  quality (99) is what caps the frame rate.
 
 ## Rollback
 
