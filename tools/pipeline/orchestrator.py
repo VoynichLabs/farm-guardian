@@ -1,5 +1,5 @@
 # Author: Claude Opus 4.7 (1M context); Claude Sonnet 4.6 (edits 27-April-2026 — vlm_bypass mode: run_raw_cycle, dedicated raw threads, raw retention sweep, v2.37.13; 28-April-2026 — sharpness gate wired in, v2.37.14; 04-May-2026 — Birds preset as prompt/schema source, v2.40.0); GPT-5.5 Codex (edits 08-May-2026 — static floor-pecking score calibration); Claude Opus 4.8 (1M context) (edits 03-June-2026 — VLM input downscale via _downscale_for_vlm + vlm_input_long_edge_px config, to cut per-frame latency, v2.40.17); Claude Opus 4.8 (Bubba sub-agent) (edits 14-June-2026 — golden-window raw capture: per-iteration thick/sparse cadence for usb-cam/dominator-cam via offpeak_cycle_seconds + timelapse_golden_windows); Claude Sonnet 4.6 (edits 27-June-2026 — run_raw_cycle quality gates + laplacian storage, v2.44.1); Claude Fable 5 (edits 02-July-2026 — Discord caption trim via gem_poster.trim_caption, v2.44.5); Claude Opus 4.8 (Bubba) (edits 12-July-2026 — _compute_overall_score 0-100 weighted-component scoring, floor-pecking cap + caption rescaled, v2.45.0; 13-July-2026 — dominance recalibrated (full at ~50% coverage) so real gems clear the 80 gate + BIRD SELFIE ping 95->90, v2.45.1); Claude Fable 5 (edits 16-July-2026 — IG-hook hashtag rotation fed from posted-caption ledger, v2.47.0); Claude Sonnet 5 Extra (edits 03-Aug-2026 — keyframe-promotion hook in run_raw_cycle for the permanent weekly/monthly time-lapse archive, v2.60.0); Claude Opus 5 (edits 09-Aug-2026 — keyframe capture switched from 3 fixed daily slots to a daylight-gated interval via _keyframe_interval_due, v2.69.0; edits 10-Sep-2026 — store the VLM model that actually answered, v2.72.0; edits 22-Sep-2026 — VLM pause keeps archiving VLM cameras as throttled raw frames via _archive_while_paused, v2.74.1); Claude Opus 5.5 (edits 02-Oct-2026 — local pixel focus check overrides the VLM's image_quality and caps the score via _apply_focus_verdict/_cap_score_for_focus, v2.75.0; the fill axis reads the detector's measured bird coverage instead of the VLM's claim when one is available, v2.75.1)
-# Date: 17-April-2026 (last touched 18-Nov-2026 — Claude Sonnet 5.5 Low: gem webhook chosen per camera)
+# Date: 17-April-2026 (last touched 29-Nov-2026 — Claude Opus 5.5: s7-cam rolling-buffer capture via frame_buffer.ContinuousCapture, the judge picks from every frame since the last judgment; SQLite connections closed explicitly, v2.81.0)
 # PURPOSE: Main entry point for the multi-cam image pipeline. Schedules per-
 #          camera capture cycles at their configured cadences, runs each
 #          frame through a four-stage pre-VLM filter (trivial std-dev gate,
@@ -54,6 +54,15 @@
 #          call. When it finds a large out-of-focus patch it overrides the
 #          VLM's image_quality and caps the score, because the 4b model
 #          reports "sharp" by rote. See focus_check.py.
+#
+#          29-Nov-2026 (v2.81.0): cameras with `hunt.rolling_buffer.enabled`
+#          get a ContinuousCapture thread (started by run_daemon) that streams
+#          the phone's /video MJPEG into an in-memory RollingFrameBuffer. Each
+#          judging cycle takes every frame captured since the previous
+#          judgment, runs the same gates + YOLO + frame_selector over them and
+#          sends only the winner to the VLM. If the buffer has nothing fresh
+#          the cycle falls back to the old focus + burst capture. See
+#          docs/plans/29-Nov-2026-s7-rolling-buffer-capture.md.
 # SRP/DRY check: Pass — single responsibility is scheduling + gluing the
 #                other pipeline modules together. The keyframe-promotion
 #                hook reuses store.store_keyframe (Task 1) rather than
@@ -71,6 +80,7 @@ import sqlite3
 import sys
 import threading
 import time
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -82,7 +92,8 @@ import numpy as np
 # `python tools/pipeline/orchestrator.py` invocations.
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from tools.pipeline.capture import capture_camera, capture_ip_webcam_burst, CaptureError
+    from tools.pipeline.capture import capture_camera, capture_ip_webcam_burst, CaptureError, _apply_exif_rotation
+    from tools.pipeline.frame_buffer import ContinuousCapture, RollingFrameBuffer, sample_evenly
     from tools.pipeline.quality_gate import passes_trivial_gate, passes_exposure_gate, passes_sharpness_gate, MotionGate
     from tools.pipeline.presence import shared_detector
     from tools.pipeline.frame_selector import Candidate, select_best, subject_laplacian
@@ -107,7 +118,8 @@ if __package__ in (None, ""):
         IGPosterError,
     )
 else:
-    from .capture import capture_camera, capture_ip_webcam_burst, CaptureError
+    from .capture import capture_camera, capture_ip_webcam_burst, CaptureError, _apply_exif_rotation
+    from .frame_buffer import ContinuousCapture, RollingFrameBuffer, sample_evenly
     from .quality_gate import passes_trivial_gate, passes_exposure_gate, passes_sharpness_gate, MotionGate
     from .presence import shared_detector
     from .frame_selector import Candidate, select_best, subject_laplacian
@@ -676,7 +688,7 @@ def _keyframe_interval_due(
         return False
 
     cutoff = (now_utc - timedelta(minutes=interval_min)).isoformat()
-    with sqlite3.connect(str(db_path), timeout=30) as c:
+    with closing(sqlite3.connect(str(db_path), timeout=30)) as _db, _db as c:
         recent = c.execute(
             """SELECT 1 FROM image_archive
                 WHERE camera_id = ? AND image_tier = 'keyframe' AND ts >= ?
@@ -769,7 +781,7 @@ def _promote_keyframe_if_due(
         window_start = (slot_utc - timedelta(minutes=tolerance_min)).isoformat(timespec="seconds")
         window_end = (slot_utc + timedelta(minutes=tolerance_min)).isoformat(timespec="seconds")
 
-        with sqlite3.connect(str(db_path), timeout=30) as c:
+        with closing(sqlite3.connect(str(db_path), timeout=30)) as _db, _db as c:
             existing = c.execute(
                 """SELECT 1 FROM image_archive
                    WHERE camera_id = ? AND image_tier = 'keyframe'
@@ -797,6 +809,18 @@ def _promote_keyframe_if_due(
 #   hot_until      — monotonic deadline; while in the future, cadence is HOT
 #   miss_streak    — consecutive cycles the presence gate found nothing
 _HUNT_STATE: dict[str, dict] = {}
+
+# Rolling-buffer capture (v2.81.0). run_daemon registers one ContinuousCapture
+# per camera with `hunt.rolling_buffer.enabled`; _hunt_capture reads from it.
+# The --once paths never register one, so they keep the burst capture.
+#   _ROLLING_CAPTURE  — camera -> live capture thread (owns its buffer)
+#   _LAST_TAKEN_SEQ   — camera -> newest buffer seq already handed to a judge,
+#                       so each judgment sees only frames it has not seen yet
+#   _LAST_BUFFER_MISS — camera -> monotonic time of the last "buffer empty,
+#                       falling back" warning, to keep that warning rate-limited
+_ROLLING_CAPTURE: dict[str, ContinuousCapture] = {}
+_LAST_TAKEN_SEQ: dict[str, int] = {}
+_LAST_BUFFER_MISS: dict[str, float] = {}
 
 # Gem-score rescaling. Derived from LIVE output, not from the schema's
 # theoretical maxima — see _compute_overall_score. Re-measured 19-Sep-2026 over
@@ -884,22 +908,36 @@ def _hunt_capture(camera_name: str, camera_cfg: dict, cfg: dict,
     # Flip to false to actually save the VLM call.
     shadow = bool(presence_cfg.get("shadow_mode", False))
 
-    try:
-        frames = capture_ip_webcam_burst(
-            base_url=camera_cfg["ip_webcam_base"],
-            burst_size=burst_size,
-            shot_path=hunt_cfg.get("shot_path", "/shot.jpg"),
-            trigger_focus=camera_cfg.get("trigger_focus", True),
-            focus_wait=float(camera_cfg.get("focus_wait", 1.5)),
-            inter_frame_delay=float(hunt_cfg.get("inter_frame_delay", 0.0)),
+    # Rolling buffer first (v2.81.0): every frame the phone delivered since
+    # the last judgment. None means no capture thread or nothing fresh, and
+    # the cycle falls back to the burst below so judging never stops.
+    frames = None
+    buffer_info: dict = {"source": "burst"}
+    rolling_cfg = hunt_cfg.get("rolling_buffer") or {}
+    capture_thread = _ROLLING_CAPTURE.get(camera_name) if rolling_cfg.get("enabled") else None
+    if capture_thread is not None:
+        frames, buffer_info = _take_buffered_frames(
+            camera_name, capture_thread, rolling_cfg,
             force_portrait=camera_cfg.get("force_portrait", False),
         )
-    except CaptureError as e:
-        return {"status": "error", "stage": "capture", "reason": str(e)}
-    except Exception as e:
-        log.exception("%s: hunt burst raised", camera_name)
-        return {"status": "error", "stage": "capture",
-                "reason": f"{type(e).__name__}: {e}"}
+
+    if frames is None:
+        try:
+            frames = capture_ip_webcam_burst(
+                base_url=camera_cfg["ip_webcam_base"],
+                burst_size=burst_size,
+                shot_path=hunt_cfg.get("shot_path", "/shot.jpg"),
+                trigger_focus=camera_cfg.get("trigger_focus", True),
+                focus_wait=float(camera_cfg.get("focus_wait", 1.5)),
+                inter_frame_delay=float(hunt_cfg.get("inter_frame_delay", 0.0)),
+                force_portrait=camera_cfg.get("force_portrait", False),
+            )
+        except CaptureError as e:
+            return {"status": "error", "stage": "capture", "reason": str(e)}
+        except Exception as e:
+            log.exception("%s: hunt burst raised", camera_name)
+            return {"status": "error", "stage": "capture",
+                    "reason": f"{type(e).__name__}: {e}"}
 
     detector = shared_detector(presence_cfg) if presence_enabled else None
     candidates: list[Candidate] = []
@@ -958,7 +996,7 @@ def _hunt_capture(camera_name: str, camera_cfg: dict, cfg: dict,
     if not candidates:
         return {"status": "gated", "stage": "burst_gates",
                 "reason": f"all {len(frames)} burst frames rejected",
-                "rejections": rejected[:8]}
+                "rejections": rejected[:8], **buffer_info}
 
     # Presence verdict across the WHOLE burst, not per frame: a bird visible in
     # any frame of the burst means the scene is worth a VLM call. Abstentions
@@ -978,7 +1016,7 @@ def _hunt_capture(camera_name: str, camera_cfg: dict, cfg: dict,
             return {"status": "gated", "stage": "presence",
                     "reason": "no_animal_in_burst",
                     "burst_size": len(frames), "considered": len(candidates),
-                    "metrics": winner.gate_metrics}
+                    "metrics": winner.gate_metrics, **buffer_info}
 
     return {
         "jpeg_bytes": winner.jpeg_bytes,
@@ -992,9 +1030,90 @@ def _hunt_capture(camera_name: str, camera_cfg: dict, cfg: dict,
             "score": round(selection.score, 3),
             "present": any_present,
             "abstained": abstained,
+            **buffer_info,
             **selection.breakdown,
         },
     }
+
+
+def _take_buffered_frames(camera_name: str, capture_thread: ContinuousCapture,
+                          rolling_cfg: dict, force_portrait: bool = False
+                          ) -> tuple[list[bytes] | None, dict]:
+    """Hand the judge every frame captured since its previous judgment.
+
+    Returns (jpegs, info). jpegs is None when nothing fresh arrived within
+    `wait_seconds`, which tells _hunt_capture to fall back to the burst.
+
+    When the buffer is deep (a long VLM call, say), it is thinned evenly to
+    `max_candidates` so decode + gates + YOLO stay well under a second; the
+    newest frame is always kept. Orientation is fixed here, on the few
+    candidates, rather than on every streamed frame.
+    """
+    buffer = capture_thread.buffer
+    last_seq = _LAST_TAKEN_SEQ.get(camera_name, 0)
+    wait_seconds = float(rolling_cfg.get("wait_seconds", 3.0))
+    max_candidates = max(1, int(rolling_cfg.get("max_candidates", 8)))
+
+    fresh = []
+    if buffer.wait_for_frame_after(last_seq, timeout=wait_seconds):
+        fresh = buffer.frames_since(last_seq)
+    fps = capture_thread.fps
+    info = {
+        "source": "rolling_buffer",
+        "buffer_frames": len(fresh),
+        "capture_fps": round(fps, 2) if fps is not None else None,
+    }
+    if not fresh:
+        now = time.monotonic()
+        if now - _LAST_BUFFER_MISS.get(camera_name, 0.0) > 60.0:
+            _LAST_BUFFER_MISS[camera_name] = now
+            log.warning("%s: rolling buffer had no fresh frame in %.1fs "
+                        "(reconnects=%d) — falling back to burst capture",
+                        camera_name, wait_seconds, capture_thread.reconnects)
+        return None, {"source": "burst_fallback", "capture_fps": info["capture_fps"]}
+
+    _LAST_TAKEN_SEQ[camera_name] = fresh[-1].seq
+    chosen = sample_evenly(fresh, max_candidates)
+    info["buffer_span_s"] = round(fresh[-1].captured_mono - fresh[0].captured_mono, 1)
+    return [_apply_exif_rotation(f.jpeg_bytes, force_portrait=force_portrait)
+            for f in chosen], info
+
+
+def _start_rolling_capture(cfg: dict) -> None:
+    """Start one ContinuousCapture thread per enabled camera that opts in via
+    `hunt.rolling_buffer.enabled`. Daemon-only; the threads stop on _STOP."""
+    for name, ccfg in cfg["cameras"].items():
+        if not ccfg.get("enabled", False):
+            continue
+        hunt_cfg = ccfg.get("hunt") or {}
+        rolling_cfg = hunt_cfg.get("rolling_buffer") or {}
+        if not (hunt_cfg.get("enabled") and rolling_cfg.get("enabled")):
+            continue
+        if ccfg.get("capture_method") != "ip_webcam":
+            log.warning("%s: rolling_buffer needs capture_method ip_webcam — not started", name)
+            continue
+        buffer = RollingFrameBuffer(
+            max_frames=int(rolling_cfg.get("max_frames", 24)),
+            max_age_seconds=float(rolling_cfg.get("max_age_seconds", 20.0)),
+        )
+        thread = ContinuousCapture(
+            camera_name=name,
+            base_url=ccfg["ip_webcam_base"],
+            buffer=buffer,
+            stop_event=_STOP,
+            capture_mode=rolling_cfg.get("capture_mode", "mjpeg"),
+            video_path=rolling_cfg.get("video_path", "/video"),
+            shot_path=hunt_cfg.get("shot_path", "/shot.jpg"),
+            focus_refresh_seconds=float(rolling_cfg.get("focus_refresh_seconds", 0.0)),
+            focus_settle_seconds=float(rolling_cfg.get("focus_settle_seconds", 2.0)),
+            stats_interval_seconds=float(rolling_cfg.get("stats_interval_seconds", 60.0)),
+        )
+        thread.start()
+        _ROLLING_CAPTURE[name] = thread
+        log.info("%s: rolling-buffer capture started (mode=%s, max_frames=%d, "
+                 "max_age=%.0fs, focus_refresh=%.0fs)", name, thread.capture_mode,
+                 buffer.max_frames, float(rolling_cfg.get("max_age_seconds", 20.0)),
+                 float(rolling_cfg.get("focus_refresh_seconds", 0.0)))
 
 
 def run_cycle(camera_name: str, camera_cfg: dict, cfg: dict, schema: dict,
@@ -1860,6 +1979,9 @@ def run_daemon() -> int:
         raw_threads.append(t)
         log.info("%s: raw-capture thread started (cadence %ds, vlm_bypass=true)",
                  name, ccfg.get("cycle_seconds", 45))
+
+    # Rolling-buffer capture threads (v2.81.0) for cameras that opt in.
+    _start_rolling_capture(cfg)
 
     # Per-camera next-due tracking (VLM-gated cameras only)
     now = time.monotonic()

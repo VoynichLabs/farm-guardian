@@ -1,5 +1,5 @@
-# Author: Claude Opus 5 (09-Aug-2026 — sweep_raw generalised with an image_tier param so the keyframe tier reuses it, v2.69.0); Claude Opus 4.6 (1M context); Claude Sonnet 4.6 (edits 27-April-2026 — sweep_raw() for vlm_bypass cameras, v2.37.13; 04-May-2026 — sqlite timeout=30 to fix DB lock errors, v2.40.2); Claude Sonnet 5 Extra (edits 03-Aug-2026 — comment-only: documented that image_tier='keyframe' rows are immune to both sweeps by construction, v2.60.0)
-# Date: 13-April-2026 (last touched 03-Aug-2026)
+# Author: Claude Opus 5 (09-Aug-2026 — sweep_raw generalised with an image_tier param so the keyframe tier reuses it, v2.69.0); Claude Opus 4.6 (1M context); Claude Sonnet 4.6 (edits 27-April-2026 — sweep_raw() for vlm_bypass cameras, v2.37.13; 04-May-2026 — sqlite timeout=30 to fix DB lock errors, v2.40.2); Claude Sonnet 5 Extra (edits 03-Aug-2026 — comment-only: documented that image_tier='keyframe' rows are immune to both sweeps by construction, v2.60.0); Claude Opus 5.5 (edits 29-Nov-2026 — SQLite connections closed explicitly via contextlib.closing, fd-leak fix, v2.81.0)
+# Date: 13-April-2026 (last touched 29-Nov-2026)
 # PURPOSE: Daily retention sweep for the image archive. Deletes JPEGs whose
 #          retained_until has passed, sets image_path to NULL on those rows,
 #          and leaves metadata rows intact forever. Never touches rows with
@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -42,7 +43,7 @@ def sweep(db_path: Path, archive_root: Path, dry_run: bool = False) -> dict:
     deleted = 0
     freed_bytes = 0
     errors: list[str] = []
-    with sqlite3.connect(str(db_path), timeout=30) as c:
+    with closing(sqlite3.connect(str(db_path), timeout=30)) as _db, _db as c:
         c.row_factory = sqlite3.Row
         rows = c.execute("""
             SELECT id, image_path, bytes FROM image_archive
@@ -97,7 +98,7 @@ def sweep_raw(db_path: Path, archive_root: Path, camera_id: str,
     deleted = 0
     freed_bytes = 0
     errors: list[str] = []
-    with sqlite3.connect(str(db_path), timeout=30) as c:
+    with closing(sqlite3.connect(str(db_path), timeout=30)) as _db, _db as c:
         c.row_factory = sqlite3.Row
         rows = c.execute("""
             SELECT id, image_path FROM image_archive

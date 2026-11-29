@@ -1,5 +1,5 @@
-# Author: Claude Opus 4.6 (1M context), Claude Opus 4.7 (1M context) — IG columns 20-Apr-2026, story columns 20-Apr-2026 (Phase 2); Claude Sonnet 4.6 (edits 27-April-2026 — store_raw() for vlm_bypass cameras, v2.37.13; 04-May-2026 — sqlite timeout=30 to fix DB lock errors, v2.40.2); Claude Fable 5 (edits 16-July-2026 — reel_permalink/reel_posted_at columns + ig_posted_captions ledger table, v2.47.0); Claude Sonnet 5 Extra (edits 03-Aug-2026 — store_raw refactored onto shared _store_bypass_frame; new store_keyframe() for the permanent multi-day time-lapse tier, v2.60.0); Claude Opus 5 (edits 21-Sep-2026 — standout_bird stored in the any_special_chick column, apparent_age_days written NULL, v2.74.0)
-# Date: 13-April-2026 (last touched 21-Sep-2026)
+# Author: Claude Opus 4.6 (1M context), Claude Opus 4.7 (1M context) — IG columns 20-Apr-2026, story columns 20-Apr-2026 (Phase 2); Claude Sonnet 4.6 (edits 27-April-2026 — store_raw() for vlm_bypass cameras, v2.37.13; 04-May-2026 — sqlite timeout=30 to fix DB lock errors, v2.40.2); Claude Fable 5 (edits 16-July-2026 — reel_permalink/reel_posted_at columns + ig_posted_captions ledger table, v2.47.0); Claude Sonnet 5 Extra (edits 03-Aug-2026 — store_raw refactored onto shared _store_bypass_frame; new store_keyframe() for the permanent multi-day time-lapse tier, v2.60.0); Claude Opus 5 (edits 21-Sep-2026 — standout_bird stored in the any_special_chick column, apparent_age_days written NULL, v2.74.0); Claude Opus 5.5 (edits 29-Nov-2026 — every SQLite connection is now closed explicitly via contextlib.closing; `with sqlite3.connect() as c` only commits, it never closes, and the leaked handles hit the daemon's 256-fd limit, v2.81.0)
+# Date: 13-April-2026 (last touched 29-Nov-2026)
 # PURPOSE: Persist a captured + enriched image. Writes JPEG to disk per tier
 #          (full-res for share_worth=strong, downscaled for decent, discard
 #          for skip), writes a sidecar .json next to the JPEG, and inserts a
@@ -43,6 +43,7 @@ import json
 import logging
 import sqlite3
 import threading
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
@@ -198,7 +199,7 @@ def resolve_gem_image_path(gem_row: dict, db_path: Path) -> Path:
 
 def ensure_schema(db_path: Path) -> None:
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(str(db_path), timeout=30) as c:
+    with closing(sqlite3.connect(str(db_path), timeout=30)) as _db, _db as c:
         # Step 1: base schema. CREATE TABLE IF NOT EXISTS is idempotent; on a
         # pre-existing DB the table already exists and this is a no-op. Note
         # the CREATE TABLE definition includes the late columns — fresh DBs
@@ -352,7 +353,7 @@ def store(
             log.warning("curation link failed for %s (archive row still written): %s", fname, e)
 
     # Insert DB row
-    with _DB_LOCK, sqlite3.connect(str(db_path), timeout=30) as c:
+    with _DB_LOCK, closing(sqlite3.connect(str(db_path), timeout=30)) as _db, _db as c:
         cursor = c.execute("""
             INSERT INTO image_archive (
                 camera_id, ts, image_path, image_tier, sha256,
@@ -484,7 +485,7 @@ def _store_bypass_frame(
     sha = hashlib.sha256(jpeg_bytes).hexdigest()
     image_path_rel = str(jpath.relative_to(archive_root.parent)) if archive_root.parent in jpath.parents else str(jpath)
 
-    with _DB_LOCK, sqlite3.connect(str(db_path), timeout=30) as c:
+    with _DB_LOCK, closing(sqlite3.connect(str(db_path), timeout=30)) as _db, _db as c:
         row_id = _insert_bypass_row(
             c, camera_id, ts_iso, image_path_rel, tier, sha,
             width, height, len(jpeg_bytes), gate_metrics,

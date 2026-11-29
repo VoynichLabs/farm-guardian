@@ -179,6 +179,18 @@
     "burst_size": 3,
     "shot_path": "/shot.jpg",
     "inter_frame_delay": 0.0,
+    "rolling_buffer": {
+     "enabled": true,
+     "capture_mode": "mjpeg",
+     "video_path": "/video",
+     "max_frames": 24,
+     "max_age_seconds": 20.0,
+     "max_candidates": 8,
+     "wait_seconds": 3.0,
+     "focus_refresh_seconds": 0.0,
+     "focus_settle_seconds": 2.0,
+     "stats_interval_seconds": 60.0
+    },
     "presence": {
      "enabled": true,
      "shadow_mode": true,

@@ -378,6 +378,19 @@ field is lying and measure it locally. Do not move the floor.** Still unmeasured
 bird faces the camera.
 Detail: [`docs/02-Oct-2026-s7-local-focus-check-plan.md`](docs/02-Oct-2026-s7-local-focus-check-plan.md).
 
+## ✅ 29-Nov-2026 (v2.81.0) — s7-cam is judged from a ROLLING BUFFER, not a 3-shot burst
+
+**If the Boss says the S7 missed a good moment, check the capture side before touching the score or the floor.**
+A thread (`frame_buffer.ContinuousCapture`, started by `run_daemon`) streams the phone's `/video` MJPEG
+into memory; each judgment picks from every frame since the last one. Look in `/tmp/pipeline.err.log` for
+`rolling capture X fps` (once a minute) and `"source": "rolling_buffer"` in the s7 cycle lines;
+`"burst_fallback"` means the stream is down and the old burst is covering. The ceiling is the phone's Wi-Fi
+(~2 MB frames at quality 99, shared with Guardian), not the code. The rolling capture deliberately does
+**not** trigger `/focus` (a trigger blurs the next frames). Off switch: `s7-cam.hunt.rolling_buffer.enabled`.
+**SQLite rule for this daemon:** always `with closing(sqlite3.connect(...)) as _db, _db as c:`; a bare
+`with sqlite3.connect() as c` never closes, and the leaked handles hit launchd's 256-fd limit and broke
+S7 capture with "Too many open files". Detail: `docs/plans/29-Nov-2026-s7-rolling-buffer-capture.md`.
+
 ## LM Studio — LOAD-BEARING PRODUCTION DEPENDENCY, READ BEFORE TOUCHING
 
 This Mac Mini runs LM Studio (`http://localhost:1234`). **LM Studio is a
