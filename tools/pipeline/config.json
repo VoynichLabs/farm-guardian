@@ -180,11 +180,8 @@
     "shot_path": "/shot.jpg",
     "inter_frame_delay": 0.0,
     "rolling_buffer": {
-     "enabled": true,
+     "enabled": false,
      "capture_mode": "mjpeg",
-     "phone_settings": {
-      "quality": "85"
-     },
      "video_path": "/video",
      "max_frames": 24,
      "max_age_seconds": 20.0,
