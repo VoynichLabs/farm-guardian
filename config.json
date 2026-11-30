@@ -249,7 +249,7 @@
     "path": "data/guardian.db",
     "backup_daily": true,
     "backup_dir": "data/backups",
-    "retention_days": 14
+    "retention_days": 7
   },
   "deterrent": {
     "enabled": true,

@@ -4,6 +4,12 @@ All notable changes to Farm Guardian are documented here. Follows [Semantic Vers
 
 ## [Unreleased] - 2026-08-01
 
+### v2.82.2 — database snapshots kept 7 days instead of 14 (Claude Opus 5.5 Medium) — 30-Nov-2026
+
+**Why:** the Mac Mini internal drive filled twice this autumn. The daily `data/backups/guardian-*.db` snapshots are about 0.7 GB each and growing, so 14 days held about 10 GB on the internal drive. The weekly off-disk job (`~/bin/farm-offdisk-backup.sh`) already keeps 8 weekly snapshots on the Samsung drive for longer history.
+**What:** `config.json` `database.retention_days` 14 -> 7. `GuardianDB.__init__` reads it once at startup; `_cleanup_loop` calls `cleanup_old_backups()` an hour after start and hourly after that, so the older snapshots go within an hour of the restart. Snapshots stay on the internal drive on purpose: Guardian creates `backup_dir` at startup, so pointing it at an external drive would turn a missing drive into a camera service that will not start. Note that `cleanup_old_backups()` removes first-of-month snapshots too; Bubba's disk janitor backstop moves from 21 to 10 days to match.
+**Revert:** set `retention_days` back to 14 and `launchctl kickstart -k gui/501/com.farmguardian.guardian`.
+
 ### v2.82.1 — network facts in the docs brought in line with the live farm LAN (Claude Opus 5.5 Medium) — 29-Nov-2026
 
 **Why:** the Boss put Bubba in charge of the farm network on 29-Nov-2026. A read-only survey that evening (live network, docs, services; 18:19 EST) found several network facts in this repo's docs that were out of date or contradicted each other. Docs only; no code or config change.
