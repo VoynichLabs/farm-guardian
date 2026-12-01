@@ -277,17 +277,30 @@ _BAND_CLAUSE_RE = re.compile(
 )
 
 
-_CONCERN_PLACEHOLDERS = {
-    "", "no", "na", "n a", "null", "nil", "nothing", "empty", "empty otherwise",
-    "0", "-1", "-1-1", "leg bands", "camera context notes",
-    "band color", "band leg", "band number",
+# A concerns entry is dropped only when EVERY word in it comes from this
+# "nothing is wrong" vocabulary and it contains an explicit negation. That way
+# "no hazard detected" and "none_visible" go, but "band too tight", "no
+# movement, possibly dead" or "none, but hen limping" stay, because each has a
+# word outside the list. Built from every placeholder Gemma 4 E2B actually
+# wrote between 07-Nov and 30-Nov-2026 (65 distinct strings).
+_CONCERN_NOUNS = {
+    "concern", "concerns", "issue", "issues", "injury", "injuries", "hazard",
+    "hazards", "fighting", "fight", "death", "damage", "problem", "problems",
+    "abnormal",
 }
-# Words that make a "no ..." entry a denial of a concern ("no injury visible")
-# rather than a concern in its own right ("no water in the feeder" stays).
-_CONCERN_DENIAL_WORDS = (
-    "concern", "issue", "injur", "hazard", "fight", "death", "dead",
-    "abnormal", "damage", "problem",
-)
+_CONCERN_NEGATIONS = {"none", "no", "nothing", "null", "nil", "empty", "na", "n", "a", "1", "0"}
+_CONCERN_DENIAL_VOCAB = _CONCERN_NEGATIONS | {
+    # what is being denied
+    "concern", "concerns", "issue", "issues", "injury", "injuries", "hazard",
+    "hazards", "fighting", "fight", "death", "damage", "problem", "problems",
+    "abnormal", "posture", "bird", "birds", "or", "and", "any",
+    # how the model phrased the denial
+    "visible", "obvious", "apparent", "detected", "noted", "observed", "found",
+    "flagged", "seen", "present", "to", "report", "in", "this", "the", "for",
+    "frame", "factually", "otherwise", "occurred", "ocurred", "of", "notable",
+    # schema field names the model sometimes spills into the list
+    "band", "color", "leg", "bands", "number", "camera", "context", "notes",
+}
 
 
 def clean_concerns(raw) -> list[str]:
@@ -295,29 +308,37 @@ def clean_concerns(raw) -> list[str]:
 
     The prompt asks for an empty list when there is nothing wrong. Gemma 4 E2B
     instead writes placeholders: "none", "none_visible", "-1", "no hazard
-    detected", even schema field names like "band_color". Every such entry is
-    dropped; anything else is kept, so a real concern (or unreadable model
-    spill) still flags the frame — this only ever clears, never adds, a flag.
+    detected", even schema field names like "band_color". Such an entry is
+    dropped only when it is made purely of denial vocabulary (see
+    _CONCERN_DENIAL_VOCAB); anything with another word in it is kept, so a
+    real concern (or unreadable model spill) still flags the frame. This only
+    ever clears a flag, never adds one.
     """
     if not isinstance(raw, list):
-        return []
+        # The response grammar requires a list; a bare string is still a
+        # statement, so keep it rather than silently clear it.
+        return [raw] if isinstance(raw, str) and raw.strip() else []
     kept: list[str] = []
     for entry in raw:
+        if entry is None:
+            continue
         text = str(entry).strip().lower()
-        norm = re.sub(r"[\s_\-./:\"'`]+", " ", text).strip()
-        if text in _CONCERN_PLACEHOLDERS or norm in _CONCERN_PLACEHOLDERS:
-            continue
-        words = norm.split()
-        # Short "none ..." / "band ..." stubs only: "none to report" goes,
-        # "none of the hens are moving" stays.
-        if (norm.startswith("none") or norm.startswith("band ")) and len(words) <= 4:
-            continue
-        # A short denial with no "but" ("no injury visible") goes; "no injury
-        # but hen is limping" stays.
-        if (norm.startswith("no ") and len(words) <= 8 and "but" not in words
-                and any(w in norm for w in _CONCERN_DENIAL_WORDS)):
-            continue
-        kept.append(str(entry))
+        words = re.sub(r"[^a-z0-9]+", " ", text).split()
+        field_name_only = text.replace(" ", "_") in {
+            "band_color", "band_leg", "band_number", "leg_bands", "camera_context_notes",
+        }
+        is_denial = (
+            not words
+            or field_name_only
+            or (all(w in _CONCERN_DENIAL_VOCAB for w in words)
+                and any(w in _CONCERN_NEGATIONS for w in words)
+                # "bird(s)" only counts inside a denial of a problem ("no bird
+                # issues"); a bare "no birds" is an observation and stays.
+                and (not ({"bird", "birds"} & set(words))
+                     or bool(_CONCERN_NOUNS & set(words))))
+        )
+        if not is_denial:
+            kept.append(str(entry))
     return kept
 
 
