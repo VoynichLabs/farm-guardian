@@ -4,6 +4,15 @@ All notable changes to Farm Guardian are documented here. Follows [Semantic Vers
 
 ## [Unreleased] - 2026-08-01
 
+### v2.88.0 — RBF-SVM head and source-only baseline for the reaction classifier (Claude Sonnet 5.5) — 01-Dec-2026
+
+**Why:** OpenMind (following Horst) asked whether an RBF SVM beats the existing heads and whether a photo-source shortcut explains the scores. Results: `docs/1-Dec-2026-reaction-classifier-svm-source-baseline.md`.
+**What:**
+- `source_map.py` tags each snapshot image with its labeling pipeline (Arena image_labels vs archive_reactions) from guardian.db, read-only.
+- `svm_eval.py` (SVM head, forward-chaining validation, source-only predictor, numpy metrics and paired bootstrap) and `run_svm.py` (same snapshot, holdout and embeddings as run_boosting).
+- Test: `tools/reaction_classifier/test_svm.py`. Results and scikit-learn live on the T4.
+**Revert:** revert the commit; no schema or exported-head change.
+
 ### v2.87.0 — boosting experiments on the reaction classifier heads (Claude Sonnet 5.5) — 01-Dec-2026
 
 **Why:** OpenMind asked in #experiment-messing whether boosting small nets beats the existing heads. Results: `docs/1-Dec-2026-reaction-classifier-boosting-results.md`.
