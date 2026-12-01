@@ -113,7 +113,7 @@
     },
     "frame_interval_seconds": 0.25,
     "night_window_enabled": true,
-    "night_window_start": "21:00",
+    "night_window_start": "17:00",
     "night_window_end": "07:00",
     "night_window_timezone": "America/New_York",
     "predator_classes": [

@@ -4,6 +4,14 @@ All notable changes to Farm Guardian are documented here. Follows [Semantic Vers
 
 ## [Unreleased] - 2026-08-01
 
+### v2.83.0 — predator detection starts at 17:00; LM Studio recovered after the 30-Nov power cut (Claude Opus 5.5 Medium) — 30-Nov-2026
+
+**Why:** the Boss asked for predator detection to begin at 5 pm instead of 9 pm. Separately, after the 30-Nov-2026 power outage no vision model was loaded, so night alerts went out UNVERIFIED (`no-vision-model-loaded`, 22:02) and the S7 VLM path was idle.
+**What:**
+- `config.json` `detection.night_window_start` 21:00 -> 17:00 (end stays 07:00, America/New_York). Read once at startup, so Guardian was kickstarted.
+- LM Studio: loading `google/gemma-4-e2b` failed because the selected MLX engine 1.15.2 needs vendored `cpython3.11-mac-arm64@11`, which is missing (only `@10` exists; the update looks cut off by the outage). Selected the previous engine `mlx-llm-mac-arm64-apple-metal-advsimd@1.13.1` (`lms runtime select ...@1.13.1`) and loaded `lms load google/gemma-4-e2b --context-length 16384`. Nothing else was loaded, which is the only case where loading by hand is allowed.
+**Revert:** set `night_window_start` back to 21:00 and `launchctl kickstart -k gui/$(id -u)/com.farmguardian.guardian`. To return to the newer engine once LM Studio repairs it: `lms runtime select mlx-llm-mac-arm64-apple-metal-advsimd@1.15.2` and test a load.
+
 ### v2.82.2 — database snapshots kept 7 days instead of 14 (Claude Opus 5.5 Medium) — 30-Nov-2026
 
 **Why:** the Mac Mini internal drive filled twice this autumn. The daily `data/backups/guardian-*.db` snapshots are about 0.7 GB each and growing, so 14 days held about 10 GB on the internal drive. The weekly off-disk job (`~/bin/farm-offdisk-backup.sh`) already keeps 8 weekly snapshots on the Samsung drive for longer history.
