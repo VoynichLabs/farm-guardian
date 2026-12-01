@@ -4,6 +4,16 @@ All notable changes to Farm Guardian are documented here. Follows [Semantic Vers
 
 ## [Unreleased] - 2026-08-01
 
+### v2.86.0 — CLIP reaction classifier reads labels from the archive, not Discord (Claude Sonnet 5.5) — 01-Dec-2026
+
+**Why:** Horst's classifier scraped Discord with a bot token. The archive now stores per-rater reactions (v2.85.0), so the collector reads those.
+**What:**
+- `tools/reaction_classifier/collect.py` rewritten: reads `export_rows` (archive_reactions + Arena image_labels), copies images, writes the same `labels.json`. No token, no network. `--rater` and `--no-arena` options. Horst's label mapping and one-vote-per-person/conflict rules stay in `classifier.py`.
+- `export_rows` and the export script now also return `posted_at` (image_archive.ts) and `camera_id`.
+- File headers on every Python file; README updated; defaults point at `/Volumes/Team 4TB/data/farm-guardian-clip/`. Weights stay out of git.
+- Test: `tools/reaction_classifier/test_collect.py`.
+**Revert:** revert the commit; no schema change.
+
 ### v2.85.0 — archive_reactions: who reacted with which emoji, stored per rater (Claude Sonnet 5.5) — 01-Dec-2026
 
 **Why:** `image_archive` kept only a count of reactions, so CLIP/MLP/Hopfield label work meant scraping Discord. Plan: `docs/1-Dec-2026-reaction-labels-table-plan.md`.

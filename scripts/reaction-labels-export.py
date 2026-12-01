@@ -19,7 +19,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 from tools.pipeline.reaction_labels import export_rows  # noqa: E402
 
-FIELDS = ["gem_id", "image_path", "absolute_path", "rater_id", "emoji", "horst_label", "source", "first_seen_at"]
+FIELDS = ["gem_id", "image_path", "absolute_path", "rater_id", "emoji", "horst_label", "source", "first_seen_at", "posted_at", "camera_id"]
 
 
 def main(argv=None) -> int:

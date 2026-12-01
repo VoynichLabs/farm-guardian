@@ -1,170 +1,123 @@
-"""Collect current human reactions on Farm Guardian gem images."""
+"""Build the classifier dataset from the farm-guardian archive (no Discord access).
+
+Author: Claude Sonnet 5.5
+Date: 01-Dec-2026
+PURPOSE: Replaces Horst's Discord-scraping collector. Reads per-rater reactions from the
+         archive_reactions table (plus Arena image_labels) through
+         tools.pipeline.reaction_labels.export_rows, copies each labeled image next to the dataset
+         and writes labels.json in the layout classifier.py consumes: rows with image (sha256.jpg),
+         timestamp (posted date), camera, message_id, votes {rater number: [emoji]}.
+         Needs no token and makes no network call. Read-only against the database.
+         Usage (from the repo root):
+           venv/bin/python tools/reaction_classifier/collect.py --db data/guardian.db \
+               --output "/Volumes/Team 4TB/data/farm-guardian-clip/data_all" [--rater USER_ID]
+SRP/DRY check: Pass — reuses export_rows (label source) and classifier.py's own REACTIONS mapping
+               stays the single place that turns an emoji into approve/reject/unsure; this file
+               only reshapes rows and copies images.
+"""
 import argparse
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
-import os
 from pathlib import Path
-import time
-from tempfile import NamedTemporaryFile
-from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlencode, urlsplit
-from urllib.request import Request, urlopen
+import shutil
+import sys
 
-CHANNEL = "1572675202096173146"
-POSTER = "1572680672869359717"
-API = f"https://discord.com/api/v10/channels/{CHANNEL}"
-MAX_IMAGE_BYTES = 8 * 1024 * 1024
+REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT))
+from tools.pipeline.reaction_labels import export_rows  # noqa: E402
 
-
-def get_json(path, token, **params):
-    url = f"{API}/{path}?{urlencode(params)}"
-    request = Request(url, headers={
-        "Authorization": "Bot " + token,
-        "User-Agent": "DiscordBot (https://discord.com, 1.0)",
-    })
-    for attempt in range(5):
-        try:
-            with urlopen(request, timeout=20) as reply:
-                return json.load(reply)
-        except HTTPError as error:
-            if error.code == 429 and attempt < 4:
-                time.sleep(float(json.load(error)["retry_after"]) + 0.1)
-            elif error.code >= 500 and attempt < 4:
-                time.sleep(2 ** attempt)
-            else:
-                raise
-        except (URLError, TimeoutError):
-            if attempt == 4:
-                raise
-            time.sleep(2 ** attempt)
+DEFAULT_OUTPUT = Path("/Volumes/Team 4TB/data/farm-guardian-clip/data_all")
+# The archive stores emoji without the U+FE0F variation selector. classifier.py's REACTIONS keys
+# use the emoji exactly as listed here, so restore the spelling for the eight mapped ones.
+# Anything else (other hearts, custom emoji) passes through and the classifier ignores it.
+CANONICAL = {"👍": "👍", "❤": "❤️", "✅": "✅", "💯": "💯",
+             "❌": "❌", "👎": "👎", "🤔": "🤔", "❓": "❓"}
 
 
-def reactors(message, reaction, token):
-    emoji = reaction["emoji"]
-    key = f"{emoji['name']}:{emoji['id']}" if emoji["id"] else emoji["name"]
-    path = f"messages/{message['id']}/reactions/{quote(key, safe='')}"
-    details = reaction.get("count_details", {})
-    for kind in (0, 1):
-        if kind == 1 and not details.get("burst"):
+def build_manifest(rows, rater=None, resolve_image=None):
+    """Turn export rows into labels.json rows.
+
+    One entry per archive image; votes keyed by anonymous rater number, as in Horst's collector.
+    `resolve_image(row)` returns the readable image Path or None (counted as image_missing).
+    Returns (manifest_rows, counts). Images are not copied here."""
+    by_gem = {}
+    numbers = {}
+    counts = Counter()
+    for row in rows:
+        if rater is not None and row["rater_id"] != rater:
             continue
-        after = "0"
-        while True:
-            users = get_json(path, token, type=kind, limit=100, after=after)
-            yield from users
-            if len(users) < 100:
-                break
-            after = users[-1]["id"]
+        counts["reaction_rows"] += 1
+        emoji = CANONICAL.get(row["emoji"], row["emoji"])
+        entry = by_gem.setdefault(row["gem_id"], {"row": row, "votes": {}})
+        entry["votes"].setdefault(row["rater_id"], set()).add(emoji)
+    out = []
+    for gem_id, entry in sorted(by_gem.items()):
+        row = entry["row"]
+        source = resolve_image(row) if resolve_image else Path(row["absolute_path"])
+        if source is None or not Path(source).is_file():
+            counts["image_missing"] += 1
+            continue
+        out.append({
+            "message_id": str(gem_id),
+            "timestamp": row["posted_at"],
+            "camera": row["camera_id"],
+            "votes": {
+                str(numbers.setdefault(user, len(numbers) + 1)): sorted(emojis)
+                for user, emojis in sorted(entry["votes"].items())
+            },
+            "_source": str(source),
+        })
+    counts["human_raters"] = len(numbers)
+    return out, counts
 
 
-def download(attachment, directory):
-    url = attachment["url"]
-    parsed = urlsplit(url)
-    if parsed.scheme != "https" or parsed.hostname != "cdn.discordapp.com":
-        raise ValueError("Unexpected Discord attachment origin")
-    if attachment["size"] > MAX_IMAGE_BYTES:
-        raise ValueError("Image exceeds byte limit")
-    request = Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urlopen(request, timeout=25) as reply:
-        data = reply.read(MAX_IMAGE_BYTES + 1)
-    if len(data) > MAX_IMAGE_BYTES:
-        raise ValueError("Image exceeds byte limit")
-    digest = hashlib.sha256(data).hexdigest()
-    filename = f"{digest}.jpg"
-    path = directory / filename
-    if not path.exists():
-        with NamedTemporaryFile(dir=directory, delete=False) as temporary:
-            temporary.write(data)
-        Path(temporary.name).replace(path)
-    return filename
-
-
-def inspect(message, attachment, rater, token, images):
-    votes = {}
-    for reaction in message["reactions"]:
-        emoji = reaction["emoji"]
-        key = f"{emoji['name']}:{emoji['id']}" if emoji["id"] else emoji["name"]
-        for user in reactors(message, reaction, token):
-            if not user.get("bot") and (rater is None or user["id"] == rater):
-                votes.setdefault(user["id"], set()).add(key)
-    if not votes:
-        return None, None
-    row = {"message_id": message["id"], "timestamp": message["timestamp"],
-           "camera": attachment["filename"].removesuffix("-gem.jpg"),
-           "votes": votes}
-    try:
-        row["image"] = download(attachment, images)
-    except (URLError, TimeoutError, ValueError) as error:
-        return row, {"message_id": message["id"],
-                     "error": getattr(error, "code", type(error).__name__)}
-    return row, None
+def copy_image(source, images):
+    """Copy to images/<sha256>.jpg (content-addressed, so duplicates collapse). Returns the name."""
+    digest = hashlib.sha256(Path(source).read_bytes()).hexdigest()
+    name = f"{digest}.jpg"
+    target = images / name
+    if not target.exists():
+        temporary = images / f".{name}.partial"
+        shutil.copyfile(source, temporary)
+        temporary.replace(target)
+    return name
 
 
 def collect(args):
-    token = os.environ["DISCORD_BOT_TOKEN"]
+    if not args.db.is_file():
+        sys.exit(f"Database not found: {args.db}")
+    rows = export_rows(args.db, include_arena=not args.no_arena)
+    manifest_rows, counts = build_manifest(rows, args.rater)
     args.output.mkdir(mode=0o700, parents=True, exist_ok=True)
     images = args.output / "images"
     images.mkdir(exist_ok=True)
-    rows = []
-    failed = []
-    counts = Counter()
-    rater_numbers = {}
-    before = None
-    oldest = newest = None
-    for _ in range(args.pages):
-        cursor = {} if before is None else {"before": before}
-        messages = get_json("messages", token, limit=100, **cursor)
-        if not messages:
-            break
-        newest = newest or messages[0]["timestamp"]
-        oldest = messages[-1]["timestamp"]
-        before = messages[-1]["id"]
-        counts["messages"] += len(messages)
-        candidates = []
-        for message in messages:
-            if message["author"]["id"] != POSTER:
-                continue
-            attachments = [item for item in message["attachments"]
-                           if item["filename"].endswith("-gem.jpg")]
-            if len(attachments) == 1:
-                counts["gem_images"] += 1
-                if message.get("reactions"):
-                    candidates.append((message, attachments[0]))
-        with ThreadPoolExecutor(max_workers=6) as pool:
-            outcomes = pool.map(lambda candidate: inspect(*candidate, args.rater, token, images),
-                                candidates)
-            for row, error in outcomes:
-                if row is not None:
-                    row["votes"] = {
-                        str(rater_numbers.setdefault(user, len(rater_numbers) + 1)): sorted(emojis)
-                        for user, emojis in sorted(row["votes"].items())
-                    }
-                    rows.append(row)
-                if error is not None:
-                    failed.append(error)
-        report = {"channel_id": CHANNEL, "rater_id": args.rater,
-                  "human_raters": len(rater_numbers),
-                  "counts": dict(counts),
-                  "oldest": oldest, "newest": newest, "download_failures": failed,
-                  "rows": rows}
-        temporary = args.output / "labels.partial"
-        temporary.write_text(json.dumps(report, ensure_ascii=False, indent=2))
-        temporary.replace(args.output / "labels.json")
-        print(f"Scanned {counts['messages']} messages, found {len(rows)} rated gems",
-              flush=True)
-        if len(messages) < 100:
-            break
-    print(Counter(emoji for row in rows for emojis in row["votes"].values() for emoji in emojis))
+    for row in manifest_rows:
+        row["image"] = copy_image(row.pop("_source"), images)
+    stamps = sorted(row["timestamp"] for row in manifest_rows)
+    report = {"source": "archive_reactions" + ("" if args.no_arena else "+image_labels"),
+              "database": str(args.db), "rater_id": args.rater,
+              "human_raters": counts["human_raters"],
+              "counts": {"reaction_rows": counts["reaction_rows"],
+                         "labeled_images": len(manifest_rows),
+                         "image_missing": counts["image_missing"]},
+              "oldest": stamps[0] if stamps else None,
+              "newest": stamps[-1] if stamps else None,
+              "download_failures": [], "rows": manifest_rows}
+    temporary = args.output / "labels.partial"
+    temporary.write_text(json.dumps(report, ensure_ascii=False, indent=2))
+    temporary.replace(args.output / "labels.json")
+    emojis = Counter(e for row in manifest_rows for votes in row["votes"].values() for e in votes)
+    print(f"Archive rows {counts['reaction_rows']}, labeled images {len(manifest_rows)}, "
+          f"raters {counts['human_raters']}, missing image files {counts['image_missing']}")
+    print(emojis)
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--db", type=Path, default=REPO_ROOT / "data" / "guardian.db")
     parser.add_argument("--rater", help="Limit to one Discord user ID (default: all humans)")
-    parser.add_argument("--pages", type=int, default=20, choices=range(1, 31),
-                        metavar="1..30")
-    parser.add_argument("--output", type=Path)
-    args = parser.parse_args()
-    if args.output is None:
-        args.output = Path("data_all" if args.rater is None else "data")
-    collect(args)
+    parser.add_argument("--no-arena", action="store_true",
+                        help="Only archive_reactions; leave out Arena #farm image_labels")
+    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    collect(parser.parse_args())

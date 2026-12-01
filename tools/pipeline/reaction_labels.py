@@ -111,7 +111,8 @@ def record_reactions(
 
 def export_rows(db_path: Path, include_removed: bool = False, include_arena: bool = True) -> list[dict]:
     """Rows a classifier can read: image_path (relative to the db's folder, as stored), absolute_path,
-    gem_id, rater_id, emoji, horst_label, source ('archive_reactions' or 'image_labels'), first_seen_at.
+    gem_id, rater_id, emoji, horst_label, source ('archive_reactions' or 'image_labels'), first_seen_at,
+    posted_at (image_archive.ts, when the photo was posted/captured) and camera_id.
     Opened read-only. image_labels (Arena #farm) is unioned in when present; the silence pseudo-rater is
     left out because it is not a person."""
     uri = f"file:{db_path}?mode=ro"
@@ -121,7 +122,7 @@ def export_rows(db_path: Path, include_removed: bool = False, include_arena: boo
         out: list[dict] = []
 
         def _add(sql: str, source: str) -> None:
-            for gid, path, uid, emoji, first in conn.execute(sql).fetchall():
+            for gid, path, uid, emoji, first, posted, cam in conn.execute(sql).fetchall():
                 if not path:
                     continue
                 out.append({
@@ -129,17 +130,18 @@ def export_rows(db_path: Path, include_removed: bool = False, include_arena: boo
                     "absolute_path": str((db_path.parent / path)),
                     "rater_id": uid, "emoji": emoji, "horst_label": horst_label(emoji),
                     "source": source, "first_seen_at": first,
+                    "posted_at": posted, "camera_id": cam,
                 })
 
         removed = "" if include_removed else "AND r.removed_at IS NULL"
         if "archive_reactions" in tables:
             _add(
-                "SELECT a.id, a.image_path, r.user_id, r.emoji, r.first_seen_at "
+                "SELECT a.id, a.image_path, r.user_id, r.emoji, r.first_seen_at, a.ts, a.camera_id "
                 "FROM archive_reactions r JOIN image_archive a ON a.id = r.gem_id "
                 f"WHERE 1=1 {removed} ORDER BY r.id", "archive_reactions")
         if include_arena and "image_labels" in tables:
             _add(
-                "SELECT a.id, a.image_path, r.user_id, r.emoji, r.first_seen_at "
+                "SELECT a.id, a.image_path, r.user_id, r.emoji, r.first_seen_at, a.ts, a.camera_id "
                 "FROM image_labels r JOIN image_archive a ON a.id = r.gem_id "
                 f"WHERE r.user_id != '(silence)' {removed} ORDER BY r.id", "image_labels")
         return out

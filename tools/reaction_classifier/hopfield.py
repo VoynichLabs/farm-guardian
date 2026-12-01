@@ -1,4 +1,11 @@
-"""Modern Hopfield retrieval heads for frozen image embeddings."""
+"""Modern Hopfield retrieval heads for frozen image embeddings
+
+Author: Claude Sonnet 5.5 (original code: Horst)
+Date: 01-Dec-2026
+PURPOSE: Modern Hopfield retrieval heads (fixed and learned projections) used by classifier.py --compare-hopfield.
+SRP/DRY check: Pass — Horst's file unchanged apart from this header; no other Hopfield implementation in the repo.
+"""
+
 import numpy as np
 import torch
 from torch import nn

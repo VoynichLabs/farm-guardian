@@ -1,4 +1,11 @@
-"""Fit and compare classifier heads on frozen OpenAI CLIP image embeddings."""
+"""Fit and compare classifier heads on frozen OpenAI CLIP image embeddings
+
+Author: Claude Sonnet 5.5 (original code: Horst)
+Date: 01-Dec-2026
+PURPOSE: Fits and compares linear, MLP and Hopfield heads on frozen OpenAI CLIP ViT-B/32 embeddings, using the dataset (labels.json + images/) that collect.py builds from the farm-guardian archive. Commands: train, predict. Weights, data and results live under /Volumes/Team 4TB/data/farm-guardian-clip/.
+SRP/DRY check: Pass — Horst's logic unchanged apart from default paths; label mapping stays here, collection stays in collect.py.
+"""
+
 import argparse
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
@@ -13,6 +20,8 @@ from torch import nn
 from torch.nn import functional as F
 from transformers import CLIPImageProcessor, CLIPVisionModelWithProjection
 import hopfield
+
+DATA_ROOT = Path("/Volumes/Team 4TB/data/farm-guardian-clip")
 
 REVISION = "bfc19449bc6f18c54292b85378cbccc3ad91a24e"
 L2 = 0.01
@@ -326,11 +335,11 @@ def predict(args):
 if __name__ == "__main__":
     torch.set_num_threads(2)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", type=Path, default=Path("model"))
+    parser.add_argument("--model", type=Path, default=DATA_ROOT / "model")
     commands = parser.add_subparsers(dest="command", required=True)
     fit_command = commands.add_parser("train")
-    fit_command.add_argument("--data", type=Path, default=Path("data_all"))
-    fit_command.add_argument("--output", type=Path, default=Path("result_all"))
+    fit_command.add_argument("--data", type=Path, default=DATA_ROOT / "data_all")
+    fit_command.add_argument("--output", type=Path, default=DATA_ROOT / "result_all")
     fit_command.add_argument("--holdout-from", help="First holdout day, YYYY-MM-DD UTC")
     fit_command.add_argument("--compare-mlp", action="store_true",
                              help="Evaluate a two-layer MLP on the same frozen embeddings and split")
@@ -338,6 +347,6 @@ if __name__ == "__main__":
                              help="Evaluate modern Hopfield heads alongside the linear and MLP heads")
     predict_command = commands.add_parser("predict")
     predict_command.add_argument("image", type=Path)
-    predict_command.add_argument("--head", type=Path, default=Path("result_all/head.npz"))
+    predict_command.add_argument("--head", type=Path, default=DATA_ROOT / "result_all" / "head.npz")
     args = parser.parse_args()
     {"train": train, "predict": predict}[args.command](args)
