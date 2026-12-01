@@ -1,4 +1,4 @@
-# Author: Claude Opus 4.7 (1M context)
+# Author: Claude Opus 4.7 (1M context); Claude Opus 5.5 Medium (30-Nov-2026 — clean_concerns drops Gemma's "none" placeholders so ordinary frames are no longer flagged has_concerns, v2.83.0)
 # Date: 20-April-2026 (v2.30.0 — OpenAI-compat + response_format grammar sampling)
 # PURPOSE: Send a captured JPEG to LM Studio's currently-loaded VLM and return
 #          a schema-conforming metadata dict.
@@ -277,6 +277,50 @@ _BAND_CLAUSE_RE = re.compile(
 )
 
 
+_CONCERN_PLACEHOLDERS = {
+    "", "no", "na", "n a", "null", "nil", "nothing", "empty", "empty otherwise",
+    "0", "-1", "-1-1", "leg bands", "camera context notes",
+    "band color", "band leg", "band number",
+}
+# Words that make a "no ..." entry a denial of a concern ("no injury visible")
+# rather than a concern in its own right ("no water in the feeder" stays).
+_CONCERN_DENIAL_WORDS = (
+    "concern", "issue", "injur", "hazard", "fight", "death", "dead",
+    "abnormal", "damage", "problem",
+)
+
+
+def clean_concerns(raw) -> list[str]:
+    """Return the model's concerns list with "nothing to report" entries removed.
+
+    The prompt asks for an empty list when there is nothing wrong. Gemma 4 E2B
+    instead writes placeholders: "none", "none_visible", "-1", "no hazard
+    detected", even schema field names like "band_color". Every such entry is
+    dropped; anything else is kept, so a real concern (or unreadable model
+    spill) still flags the frame — this only ever clears, never adds, a flag.
+    """
+    if not isinstance(raw, list):
+        return []
+    kept: list[str] = []
+    for entry in raw:
+        text = str(entry).strip().lower()
+        norm = re.sub(r"[\s_\-./:\"'`]+", " ", text).strip()
+        if text in _CONCERN_PLACEHOLDERS or norm in _CONCERN_PLACEHOLDERS:
+            continue
+        words = norm.split()
+        # Short "none ..." / "band ..." stubs only: "none to report" goes,
+        # "none of the hens are moving" stays.
+        if (norm.startswith("none") or norm.startswith("band ")) and len(words) <= 4:
+            continue
+        # A short denial with no "but" ("no injury visible") goes; "no injury
+        # but hen is limping" stays.
+        if (norm.startswith("no ") and len(words) <= 8 and "but" not in words
+                and any(w in norm for w in _CONCERN_DENIAL_WORDS)):
+            continue
+        kept.append(str(entry))
+    return kept
+
+
 def _strip_band_clauses(text: str) -> str:
     """Remove any sentence or clause mentioning a leg band from caption text.
 
@@ -505,6 +549,14 @@ def enrich(
         text = obj.get(field)
         if isinstance(text, str) and "band" in text.lower():
             obj[field] = _strip_band_clauses(text)
+
+    # Gemma 4 E2B (live since early Nov-2026) answers "no concerns" with a
+    # placeholder entry — ["none"], ["none_visible", ...], ["-1"] — instead of
+    # the empty list the prompt asks for. store.py flags any non-empty list as
+    # has_concerns=1, which hid ~16k ordinary s7 frames from the public site
+    # and the Sunday gems reel and pinned their JPEGs forever. Drop the
+    # placeholders here so every consumer sees a real empty list.
+    obj["concerns"] = clean_concerns(obj.get("concerns"))
 
     return {
         "metadata": obj,

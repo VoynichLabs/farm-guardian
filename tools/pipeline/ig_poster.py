@@ -1,4 +1,4 @@
-# Author: Claude Opus 4.7 (1M context); Claude Fable 5 (16-Jul-2026 — scene-mapped photo subdir + Birdcatraz scene/hashtag buckets, v2.46.0; build_caption's default sign_off now rotates day-of-year instead of one hardcoded literal, D11, v2.48.0); Claude Opus 5 (01-Aug-2026 — reel lane off git onto tunnel-hosted assets + TTL sweep); Claude Opus 5.5 Medium (29-Oct-2026 — asset sweep guards its directory listing so a housekeeping error cannot fail a reel that already published, v2.79.0)
+# Author: Claude Opus 4.7 (1M context); Claude Fable 5 (16-Jul-2026 — scene-mapped photo subdir + Birdcatraz scene/hashtag buckets, v2.46.0; build_caption's default sign_off now rotates day-of-year instead of one hardcoded literal, D11, v2.48.0); Claude Opus 5 (01-Aug-2026 — reel lane off git onto tunnel-hosted assets + TTL sweep); Claude Opus 5.5 Medium (29-Oct-2026 — asset sweep guards its directory listing so a housekeeping error cannot fail a reel that already published, v2.79.0); Claude Opus 5.5 Medium (30-Nov-2026 — _prepare_story_image pads left/right for sources taller than 9:16 instead of crashing, v2.83.0)
 # Date: 20-April-2026 (Phase 4 core + Phase 6 predicate/hashtags 20-Apr-2026; Phase 2 stories 20-Apr-2026; FB crosspost hooks 20-Apr-2026; Birdcatraz scene routing 16-Jul-2026; sign-off rotation 16-Jul-2026; reel asset hosting 01-Aug-2026)
 #
 #          01-Aug-2026 — REELS NO LONGER TOUCH GIT. post_reel_to_ig used to
@@ -923,12 +923,23 @@ def _prepare_story_image(local_path: Path) -> Path:
         x0 = (w - target_w) // 2
         prepared = img[:, x0:x0 + target_w]
     else:
-        # Source is narrower than 9:16 — pad top/bottom with black bars.
+        # Source is narrower than 9:16 — pad with black bars rather than
+        # zoom in. Between 9:16 and square-ish the bars go top/bottom; a
+        # source TALLER than 9:16 (e.g. a phone screenshot dropped into
+        # Discord, gem 2862342 on 30-Nov-2026) needs bars left/right
+        # instead, or top/bottom come out negative and cv2 asserts.
         target_h = int(round(w * 16 / 9))
-        top = (target_h - h) // 2
-        bottom = target_h - h - top
+        if target_h >= h:
+            top = (target_h - h) // 2
+            bottom = target_h - h - top
+            left = right = 0
+        else:
+            pad_w = target_w - w
+            left = pad_w // 2
+            right = pad_w - left
+            top = bottom = 0
         prepared = cv2.copyMakeBorder(
-            img, top, bottom, 0, 0, cv2.BORDER_CONSTANT, value=(0, 0, 0),
+            img, top, bottom, left, right, cv2.BORDER_CONSTANT, value=(0, 0, 0),
         )
 
     fd, tmp_path = tempfile.mkstemp(suffix="-story.jpg")
