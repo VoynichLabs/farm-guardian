@@ -1,5 +1,5 @@
 # Author: Claude Opus 4.6 (1M context), Claude Opus 4.7 (1M context) — IG columns 20-Apr-2026, story columns 20-Apr-2026 (Phase 2); Claude Sonnet 4.6 (edits 27-April-2026 — store_raw() for vlm_bypass cameras, v2.37.13; 04-May-2026 — sqlite timeout=30 to fix DB lock errors, v2.40.2); Claude Fable 5 (edits 16-July-2026 — reel_permalink/reel_posted_at columns + ig_posted_captions ledger table, v2.47.0); Claude Sonnet 5 Extra (edits 03-Aug-2026 — store_raw refactored onto shared _store_bypass_frame; new store_keyframe() for the permanent multi-day time-lapse tier, v2.60.0); Claude Opus 5 (edits 21-Sep-2026 — standout_bird stored in the any_special_chick column, apparent_age_days written NULL, v2.74.0); Claude Opus 5.5 (edits 29-Nov-2026 — every SQLite connection is now closed explicitly via contextlib.closing; `with sqlite3.connect() as c` only commits, it never closes, and the leaked handles hit the daemon's 256-fd limit, v2.81.0)
-# Date: 13-April-2026 (last touched 29-Nov-2026)
+# Date: 13-April-2026 (last touched 01-Dec-2026; Claude Sonnet 5.5 added the archive_reactions table via ensure_schema, v2.85.0)
 # PURPOSE: Persist a captured + enriched image. Writes JPEG to disk per tier
 #          (full-res for share_worth=strong, downscaled for decent, discard
 #          for skip), writes a sidecar .json next to the JPEG, and inserts a
@@ -50,6 +50,8 @@ from typing import Optional
 
 import cv2
 import numpy as np
+
+from tools.pipeline.reaction_labels import ARCHIVE_REACTIONS_SQL
 
 log = logging.getLogger("pipeline.store")
 
@@ -214,6 +216,8 @@ def ensure_schema(db_path: Path) -> None:
         c.executescript(_LATE_INDEX_SQL)
         # Step 4: side tables (posted-caption ledger, v2.47.0). Idempotent.
         c.executescript(_POSTED_CAPTIONS_SQL)
+        # Step 5: per-rater Discord reactions (v2.85.0). Idempotent.
+        c.executescript(ARCHIVE_REACTIONS_SQL)
 
 
 def _downscale_jpeg(jpeg_bytes: bytes, long_edge_px: int, quality: int) -> bytes:

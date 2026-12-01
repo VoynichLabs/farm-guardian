@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Author: GPT-5.5; Claude Sonnet 4.6 (04-May-2026 — per-message commit to fix DB lock contention, v2.40.3); Claude Fable 5 (16-Jul-2026 — bird-name reply tagging + retention pinning, v2.47.2); Claude Opus 5 (21-Sep-2026 — vlm_json key any_special_chick -> standout_bird, v2.74.0)
-# Date: 03-May-2026 (last touched 20-Nov-2026 by Claude Sonnet 5.5 Low: reads Arena #farm too, v2.80.3)
+# Date: 03-May-2026 (last touched 01-Dec-2026 by Claude Sonnet 5.5: also writes per-user per-emoji rows to archive_reactions, v2.85.0)
 # PURPOSE: Three jobs, run in one pass over Arena #farm (drops + replies only) and then old #farm-2026 (all three):
 #
 #          1. GUARDIAN GEMS — for every reacted message whose author is
@@ -154,7 +154,7 @@ def _load_discord_client():
     return dh
 
 
-def _count_human_reactions(msg: dict, token: str, dh) -> int:
+def _count_human_reactions(msg: dict, token: str, dh, collector: Optional[dict] = None) -> int:
     """Sum unique non-bot human reactors across every emoji on the
     message. Bot user IDs + user.bot=True are excluded. Returns 0 if
     the message has no reactions OR only bot reactions.
@@ -162,6 +162,12 @@ def _count_human_reactions(msg: dict, token: str, dh) -> int:
     reactions = msg.get("reactions") or []
     if not reactions:
         return 0
+    # v2.85.0: when `collector` is given, the per-emoji user lists already fetched here are also
+    # kept as (user_id, username, emoji) rows so archive_reactions needs no extra Discord requests.
+    # collector["complete"] flips False if any list failed to load (removals are then not inferred).
+    if collector is not None:
+        collector.setdefault("rows", [])
+        collector.setdefault("complete", True)
     import requests
     headers = dh.discord_headers(token)
     humans: set[str] = set()
@@ -185,6 +191,8 @@ def _count_human_reactions(msg: dict, token: str, dh) -> int:
                 continue
             break
         if resp is None or resp.status_code != 200:
+            if collector is not None:
+                collector["complete"] = False
             continue
         for user in resp.json():
             uid = str(user.get("id", ""))
@@ -193,7 +201,20 @@ def _count_human_reactions(msg: dict, token: str, dh) -> int:
             if uid in dh.BOT_USER_IDS:
                 continue
             humans.add(uid)
+            if collector is not None:
+                collector["rows"].append((uid, user.get("username"), name))
     return len(humans)
+
+
+def _store_rater_rows(conn: sqlite3.Connection, gem_id: int, msg: dict, collector: dict, channel_id: str) -> None:
+    """Write the per-user, per-emoji rows collected by _count_human_reactions (v2.85.0). Never raises:
+    the integer count above is the contract, rater rows are additive."""
+    try:
+        from tools.pipeline.reaction_labels import record_reactions
+        record_reactions(conn, gem_id, msg["id"], channel_id, collector.get("rows", []),
+                         complete=collector.get("complete", True))
+    except Exception as e:
+        logging.getLogger("discord-reaction-sync").warning("archive_reactions write failed msg=%s: %s", msg.get("id"), e)
 
 
 def _find_matching_gem(
@@ -661,7 +682,8 @@ def _sync_channel(dh, token: str, db_path: Path, args, log, label: str, channel_
             cam = _camera_for_username(author)
             if cam is None:
                 continue
-            human_count = _count_human_reactions(msg, token, dh)
+            collector: dict = {}
+            human_count = _count_human_reactions(msg, token, dh, collector)
             if human_count == 0:
                 continue
             gem_id = _find_matching_gem(conn, cam, msg["timestamp"])
@@ -673,6 +695,7 @@ def _sync_channel(dh, token: str, db_path: Path, args, log, label: str, channel_
                 )
                 continue
             _update_gem_reactions(conn, gem_id, msg["id"], human_count)
+            _store_rater_rows(conn, gem_id, msg, collector, channel_id)
             conn.commit()  # release write lock between messages
             updated_gems += 1
             log.info(
@@ -688,10 +711,11 @@ def _sync_channel(dh, token: str, db_path: Path, args, log, label: str, channel_
             # Boss's posts qualify automatically (the act of posting
             # IS his quality signal — no self-reaction required).
             # Everyone else still needs at least one real-human react.
+            drop_collector: dict = {}
             if author_id == BOSS_DISCORD_USER_ID:
-                human_count = max(1, _count_human_reactions(msg, token, dh))
+                human_count = max(1, _count_human_reactions(msg, token, dh, drop_collector))
             else:
-                human_count = _count_human_reactions(msg, token, dh)
+                human_count = _count_human_reactions(msg, token, dh, drop_collector)
             if human_count == 0:
                 continue
             attachments = msg.get("attachments") or []
@@ -706,6 +730,8 @@ def _sync_channel(dh, token: str, db_path: Path, args, log, label: str, channel_
                     continue
                 conn.commit()  # release write lock between messages
                 action, gem_id = result
+                _store_rater_rows(conn, gem_id, msg, drop_collector, channel_id)
+                conn.commit()
                 if action == "insert":
                     drops_inserted += 1
                     log.info(

@@ -4,6 +4,17 @@ All notable changes to Farm Guardian are documented here. Follows [Semantic Vers
 
 ## [Unreleased] - 2026-08-01
 
+### v2.85.0 — archive_reactions: who reacted with which emoji, stored per rater (Claude Sonnet 5.5) — 01-Dec-2026
+
+**Why:** `image_archive` kept only a count of reactions, so CLIP/MLP/Hopfield label work meant scraping Discord. Plan: `docs/1-Dec-2026-reaction-labels-table-plan.md`.
+**What:**
+- New table `archive_reactions` (message id + user id + emoji unique; gem id, channel, username, first/last seen, `removed_at`), created by `store.ensure_schema`. `discord_reactions` and every reader of it are unchanged.
+- `scripts/discord-reaction-sync.py` now also writes those rows from the per-emoji user lists it already fetched (zero extra Discord requests). Guardian gems and human drops both.
+- `scripts/reaction-labels-backfill.py` (+ `tools/pipeline/reaction_backfill.py`): read-only, pages channel history, counts requests, stops on the first 429, resumable.
+- `tools/pipeline/reaction_labels.py` `export_rows()` and `scripts/reaction-labels-export.py`: (image path, rater id, emoji, Horst label) rows, unioned with Arena `image_labels`. Horst mapping: approve = thumbs up, hearts, check, 100; reject = X, thumbs down; unsure = thinking, question mark.
+- Test: `tools/pipeline/test_reaction_labels.py` (12 checks).
+**Revert:** the table is additive; drop `archive_reactions` and revert the commit. Pre-change DB backup: `/Volumes/Team 4TB/backups/farm-guardian/guardian-pre-archive-reactions-20261201.db`.
+
 ### v2.84.0 — finished months of bird photos move to the 12 TB farm NAS (Claude Opus 5.5 Medium) — 01-Dec-2026
 
 **Why:** the Boss wants bird photo storage on the new 12 TB drive. The drive turned out to be a UGREEN NAS on the farm LAN (`192.168.0.66`), not a USB disk on Jethro. The Jethro/Cletus storage session set up its share (`/volume1/farm`, NFS v3) and mounts (Mini `~/farm-nas` by autofs, Sparks `/mnt/farm`); this repo changes nothing on the NAS.
