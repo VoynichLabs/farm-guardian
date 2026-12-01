@@ -97,7 +97,7 @@ def labeled_images(data, manifest):
     return rows, exclusions
 
 
-def fit(x, y, class_count, mlp_seed=None):
+def fit(x, y, class_count, mlp_seed=None, weights=None, width=MLP_WIDTH, max_iter=150):
     if mlp_seed is None:
         head = nn.Linear(x.shape[1], class_count)
         with torch.no_grad():
@@ -107,17 +107,23 @@ def fit(x, y, class_count, mlp_seed=None):
         with torch.random.fork_rng(devices=[]):
             torch.manual_seed(mlp_seed)
             head = nn.Sequential(
-                nn.Linear(x.shape[1], MLP_WIDTH), nn.GELU(),
-                nn.Linear(MLP_WIDTH, class_count),
+                nn.Linear(x.shape[1], width), nn.GELU(),
+                nn.Linear(width, class_count),
             )
-    weights = [layer.weight for layer in head.modules() if isinstance(layer, nn.Linear)]
-    solver = torch.optim.LBFGS(head.parameters(), lr=1, max_iter=150,
+    decay = [layer.weight for layer in head.modules() if isinstance(layer, nn.Linear)]
+    # Optional per-example weights (boosting); None keeps the original unweighted mean.
+    sample = None if weights is None else weights / weights.sum()
+    solver = torch.optim.LBFGS(head.parameters(), lr=1, max_iter=max_iter,
                               line_search_fn="strong_wolfe")
 
     def closure():
         solver.zero_grad()
-        penalty = sum(weight.square().sum() for weight in weights)
-        loss = F.cross_entropy(head(x), y) + L2 * penalty / 2
+        penalty = sum(weight.square().sum() for weight in decay)
+        if sample is None:
+            data_loss = F.cross_entropy(head(x), y)
+        else:
+            data_loss = (F.cross_entropy(head(x), y, reduction='none') * sample).sum()
+        loss = data_loss + L2 * penalty / 2
         loss.backward()
         return loss
 

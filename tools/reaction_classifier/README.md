@@ -51,3 +51,7 @@ Collection reads the local database; training and prediction run offline. The te
 
 Source consulted on 2026-12-01 was the pinned model file metadata. The downloaded weights matched the published SHA-256 `99d28a652e6ec46629ab7047a0ac82c69b1fe11e0ce672c43af65d3a9a3fc05d`. [OpenAI CLIP checkpoint](https://huggingface.co/openai/clip-vit-base-patch32/blob/bfc19449bc6f18c54292b85378cbccc3ad91a24e/model.safetensors)
 
+
+## Boosting experiments
+
+`snapshot.py` freezes a dataset, `run_boosting.py` compares boosted and ensemble heads on it (results in `docs/1-Dec-2026-reaction-classifier-boosting-results.md`). Run both with the venv python from the repo root, passing paths as arguments.

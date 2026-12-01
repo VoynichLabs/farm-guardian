@@ -4,6 +4,15 @@ All notable changes to Farm Guardian are documented here. Follows [Semantic Vers
 
 ## [Unreleased] - 2026-08-01
 
+### v2.87.0 — boosting experiments on the reaction classifier heads (Claude Sonnet 5.5) — 01-Dec-2026
+
+**Why:** OpenMind asked in #experiment-messing whether boosting small nets beats the existing heads. Results: `docs/1-Dec-2026-reaction-classifier-boosting-results.md`.
+**What:**
+- `snapshot.py` freezes labels plus CLIP embeddings and burst groups; `boosting.py` adds AdaBoost-SAMME, residual gradient boosting, mixed-head SAMME, a soft-vote control and the shared metric report; `run_boosting.py` runs all with five seeds on one temporal holdout and a paired bootstrap.
+- `classifier.fit` and `hopfield.fit` take optional example weights (default None, behavior unchanged); `fit` also takes width and max_iter.
+- Test: `tools/reaction_classifier/test_boosting.py`. Weights and results stay on the T4.
+**Revert:** revert the commit; no schema or exported-head change.
+
 ### v2.86.0 — CLIP reaction classifier reads labels from the archive, not Discord (Claude Sonnet 5.5) — 01-Dec-2026
 
 **Why:** Horst's classifier scraped Discord with a bot token. The archive now stores per-rater reactions (v2.85.0), so the collector reads those.

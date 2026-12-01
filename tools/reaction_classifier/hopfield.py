@@ -62,21 +62,23 @@ class HopfieldHead(nn.Module):
         return weights @ self.memory_y
 
 
-def fit(variant, x, y, seed, l2):
+def fit(variant, x, y, seed, l2, weights=None):
     with torch.random.fork_rng(devices=[]):
         torch.manual_seed(seed)
         head = HopfieldHead(variant, x, y)
     if variant.startswith("fixed_"):
         return head.eval()
 
-    weights = [layer.weight for layer in head.modules() if isinstance(layer, nn.Linear)]
+    decay = [layer.weight for layer in head.modules() if isinstance(layer, nn.Linear)]
     solver = torch.optim.LBFGS(head.parameters(), lr=1, max_iter=150, line_search_fn="strong_wolfe")
 
     def closure():
         solver.zero_grad()
         probabilities = head(x, exclude_self=True)
-        penalty = sum(weight.square().sum() for weight in weights)
-        loss = -(y * probabilities.clamp_min(1e-12).log()).sum(dim=-1).mean() + l2 * penalty / 2
+        penalty = sum(weight.square().sum() for weight in decay)
+        per_example = -(y * probabilities.clamp_min(1e-12).log()).sum(dim=-1)
+        data_loss = per_example.mean() if weights is None else (per_example * weights / weights.sum()).sum()
+        loss = data_loss + l2 * penalty / 2
         loss.backward()
         return loss
 
