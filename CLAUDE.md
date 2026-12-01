@@ -400,6 +400,19 @@ into memory; each judgment picks from every frame since the last one. Look in `/
 `with sqlite3.connect() as c` never closes, and the leaked handles hit launchd's 256-fd limit and broke
 S7 capture with "Too many open files". Detail: `docs/plans/29-Nov-2026-s7-rolling-buffer-capture.md`.
 
+## 📦 01-Dec-2026 (v2.84.0) — finished months of bird photos live on the 12 TB farm NAS
+
+**`data/archive/<YYYY-MM>` for finished months points at the UGREEN NAS** (`192.168.0.66`, share
+`/volume1/farm`, autofs-mounted on the Mini at `~/farm-nas`; Guardian's folder is `farm-guardian/archive`).
+The current month stays on Team 4TB. The NAS is ONE disk with no mirror, so every moved month also keeps a
+verified copy in `Team 4TB/backups/farm-guardian/samsung-farm-data/archive/<YYYY-MM>`; do not delete those.
+**Never copy photos to the NAS over the Mini's own mount** (Wi-Fi, ~1 MB/s for small files): use
+`scripts/move-archive-months-to-nas.sh`, which streams through Jethro's wired mount and checks every path and
+size before swapping a month. `com.farmguardian.archive-to-nas` does last month on the 2nd at 04:40. The NAS
+itself belongs to the shared farm setup (`~/bubba-workspace/machine-status/FARM-NAS.md`); do not change its
+shares, NFS or users from this repo. If old photos 404 on the site, check the NAS first:
+`nc -z -G 3 192.168.0.66 2049`. Plan: [`docs/30-Nov-2026-bird-photos-to-12tb-nas-plan.md`](docs/30-Nov-2026-bird-photos-to-12tb-nas-plan.md).
+
 ## LM Studio — LOAD-BEARING PRODUCTION DEPENDENCY, READ BEFORE TOUCHING
 
 This Mac Mini runs LM Studio (`http://localhost:1234`). **LM Studio is a

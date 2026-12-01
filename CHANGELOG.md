@@ -4,6 +4,19 @@ All notable changes to Farm Guardian are documented here. Follows [Semantic Vers
 
 ## [Unreleased] - 2026-08-01
 
+### v2.84.0 — finished months of bird photos move to the 12 TB farm NAS (Claude Opus 5.5 Medium) — 01-Dec-2026
+
+**Why:** the Boss wants bird photo storage on the new 12 TB drive. The drive turned out to be a UGREEN NAS on the farm LAN (`192.168.0.66`), not a USB disk on Jethro. The Jethro/Cletus storage session set up its share (`/volume1/farm`, NFS v3) and mounts (Mini `~/farm-nas` by autofs, Sparks `/mnt/farm`); this repo changes nothing on the NAS.
+**What:**
+- `scripts/move-archive-months-to-nas.sh <YYYY-MM>...` copies a finished month to `farm-guardian/archive/<month>` on the NAS, verifies every relative path and size against the source, then repoints `data/archive/<month>` (the link inside `Team 4TB/data/farm-guardian/archive`) at the NAS copy. No database rows or code change: `image_path` stays `archive/<month>/...`.
+- The copy is a tar stream Mini -> Jethro over ssh, extracted onto Jethro's wired NFS mount. Measured: small files over the Mini's own NFS mount (Wi-Fi) ~1 MB/s; one big file 42 MB/s; Jethro writes 116 MB/s; the tar path ran ~34 MB/s. `COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata` stops macOS adding `._*` files on Linux.
+- Two copies always, because the NAS is one disk with no mirror: April-October already had a verified backup in `Team 4TB/backups/farm-guardian/samsung-farm-data/archive` (file counts checked) and their Samsung copies were removed after the NAS copy verified; November's Team copy is moved into that backup folder.
+- New LaunchAgent `com.farmguardian.archive-to-nas` (2nd of each month, 04:40; source in `deploy/launchagents/`) moves the previous month. Log `~/Library/Logs/farm-archive-to-nas.log`.
+- The current month always stays on Team 4TB, so capture never depends on the NAS or Wi-Fi.
+**Revert one month:** copy it back from the backup folder (or the NAS) to the drive you want and repoint the link with `ln -sfn`.
+**Verified:** all eight months April-November moved, 191,980 files, about 134 GB, every path and size identical on both sides. Random strong photos from 2026-05/07/09/10/11 served HTTP 200 locally, and through `guardian.markbarney.net`. November's 38-minute copy raced the hourly raw sweep (395 raw duo2 frames deleted from the source mid-copy), so the script now runs up to three reconcile rounds (delete NAS-only paths, re-send missing ones) and reuses an existing NAS copy instead of re-copying.
+**Left alone:** `Samsung 9100 SSD/farm-guardian-data/archive/2026-11` (10 GB, early-November frames from the 01-Nov drive move) is not linked from anywhere and was not touched; the older partial backup was kept as `2026-11.partial-20261201`. Note the November backup on Team 4TB keeps raw frames that the 7-day raw sweep will now delete from the NAS copy.
+
 ### v2.83.0 — predator detection starts at 17:00; LM Studio recovered after the 30-Nov power cut (Claude Opus 5.5 Medium) — 30-Nov-2026
 
 **Why:** the Boss asked for predator detection to begin at 5 pm instead of 9 pm. Separately, after the 30-Nov-2026 power outage no vision model was loaded, so night alerts went out UNVERIFIED (`no-vision-model-loaded`, 22:02) and the S7 VLM path was idle.

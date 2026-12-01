@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Author: Claude Opus 5.5 Medium, 01-Dec-2026
+  PURPOSE: On the 2nd of each month at 04:40, move LAST month's bird-photo archive onto the
+  12 TB farm NAS with scripts/move-archive-months-to-nas.sh (copy via Jethro, verify every
+  path and size, repoint the month, keep a second copy on Team 4TB). Python wrapper mirrors
+  com.farmguardian.offdisk-backup so external-volume access works under launchd.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.farmguardian.archive-to-nas</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/macmini/.local/share/uv/python/cpython-3.11.14-macos-aarch64-none/bin/python3.11</string>
+    <string>-c</string>
+    <string>import subprocess,sys; m=subprocess.check_output(["/bin/date","-u","-v-1m","+%Y-%m"],text=True).strip(); sys.exit(subprocess.call(["/bin/bash","/Users/macmini/GitHub/farm-guardian/scripts/move-archive-months-to-nas.sh",m]))</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Day</key>
+    <integer>2</integer>
+    <key>Hour</key>
+    <integer>4</integer>
+    <key>Minute</key>
+    <integer>40</integer>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>/Users/macmini/Library/Logs/farm-archive-to-nas.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/macmini/Library/Logs/farm-archive-to-nas.log</string>
+</dict>
+</plist>
