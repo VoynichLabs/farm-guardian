@@ -42,3 +42,23 @@ head cut off, plus the back view, against one "good chicken" class. Score = 1 - 
 Verdict: more text classes do not fix it. CLIP sees most S7 frames as "a chicken partly cut off"
 because the camera sits at the waterer and nearly every frame is a close, partial bird; the
 ❌ judgment is finer than what a prompt can express. Next step is a probe trained on the labels.
+
+## Round 3 — cascade: ❌ filter first, trained classifier second (OpenMind, same day)
+The ❌ filter's job is only to catch ❌ pictures, so it goes in front of the existing trained
+reaction classifier (reaction-svm branch): if CLIP-L "animal showing back" vs "chicken" fires,
+call it reject; otherwise use the trained head's call. Script: cascade.py, numbers: cascade_results.json.
+Matched to the boosting/SVM docs: snapshot_20261201, holdout UTC day >= 2026-11-30 (49 pictures:
+17 approve, 26 reject, 6 unsure), their saved five-seed test probabilities (seed-mean, then argmax;
+truth = most-voted class). The ❌ threshold (0.43) was picked on train days only: highest reject
+recall with at least 70% of flagged train pictures being real rejects. On the holdout it flags 13.
+
+| Head | Alone: acc / reject recall / approve recall | Cascade: acc / reject recall / approve recall |
+|---|---|---|
+| AdaBoost MLP 4 (best head) | 0.61 / 0.54 / 0.94 | 0.67 / 0.69 / 0.88 |
+| SVM unweighted | 0.51 / 0.31 / 1.00 | 0.61 / 0.54 / 0.94 |
+| MLP 32 | 0.41 / 0.12 / 1.00 | 0.57 / 0.46 / 0.94 |
+
+On the best head the filter changes 7 calls to reject: 4 real rejects caught, 1 approve lost,
+2 unsure. It helps every head, most on the weak ones that almost never say reject.
+Caveat: 49 test pictures, one picture is about 2 points, single split; the gain on the best head
+is a few pictures and not yet statistically solid. Worth re-running when more ❌ labels come in.
