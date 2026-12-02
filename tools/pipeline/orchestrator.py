@@ -1,5 +1,5 @@
 # Author: Claude Opus 4.7 (1M context); Claude Sonnet 4.6 (edits 27-April-2026 — vlm_bypass mode: run_raw_cycle, dedicated raw threads, raw retention sweep, v2.37.13; 28-April-2026 — sharpness gate wired in, v2.37.14; 04-May-2026 — Birds preset as prompt/schema source, v2.40.0); GPT-5.5 Codex (edits 08-May-2026 — static floor-pecking score calibration); Claude Opus 4.8 (1M context) (edits 03-June-2026 — VLM input downscale via _downscale_for_vlm + vlm_input_long_edge_px config, to cut per-frame latency, v2.40.17); Claude Opus 4.8 (Bubba sub-agent) (edits 14-June-2026 — golden-window raw capture: per-iteration thick/sparse cadence for usb-cam/dominator-cam via offpeak_cycle_seconds + timelapse_golden_windows); Claude Sonnet 4.6 (edits 27-June-2026 — run_raw_cycle quality gates + laplacian storage, v2.44.1); Claude Fable 5 (edits 02-July-2026 — Discord caption trim via gem_poster.trim_caption, v2.44.5); Claude Opus 4.8 (Bubba) (edits 12-July-2026 — _compute_overall_score 0-100 weighted-component scoring, floor-pecking cap + caption rescaled, v2.45.0; 13-July-2026 — dominance recalibrated (full at ~50% coverage) so real gems clear the 80 gate + BIRD SELFIE ping 95->90, v2.45.1); Claude Fable 5 (edits 16-July-2026 — IG-hook hashtag rotation fed from posted-caption ledger, v2.47.0); Claude Sonnet 5 Extra (edits 03-Aug-2026 — keyframe-promotion hook in run_raw_cycle for the permanent weekly/monthly time-lapse archive, v2.60.0); Claude Opus 5 (edits 09-Aug-2026 — keyframe capture switched from 3 fixed daily slots to a daylight-gated interval via _keyframe_interval_due, v2.69.0; edits 10-Sep-2026 — store the VLM model that actually answered, v2.72.0; edits 22-Sep-2026 — VLM pause keeps archiving VLM cameras as throttled raw frames via _archive_while_paused, v2.74.1); Claude Opus 5.5 (edits 02-Oct-2026 — local pixel focus check overrides the VLM's image_quality and caps the score via _apply_focus_verdict/_cap_score_for_focus, v2.75.0; the fill axis reads the detector's measured bird coverage instead of the VLM's claim when one is available, v2.75.1)
-# Date: 17-April-2026 (last touched 29-Nov-2026 — Claude Opus 5.5: s7-cam rolling-buffer capture via frame_buffer.ContinuousCapture, the judge picks from every frame since the last judgment; SQLite connections closed explicitly, v2.81.0; buffer picker prefers frames the focus check passes, v2.81.1; rolling_buffer.phone_settings passed to the capture thread, v2.82.0)
+# Date: 17-April-2026 (last touched 02-Dec-2026 — Claude Opus 5.5 (Bubba): s7-cam gem caption shows the combined classifier emoji from the localhost scorer instead of "⭐ N/100", falls back to ⭐ on any scorer failure, v2.89.0; 29-Nov-2026 — Claude Opus 5.5: s7-cam rolling-buffer capture via frame_buffer.ContinuousCapture, the judge picks from every frame since the last judgment; SQLite connections closed explicitly, v2.81.0; buffer picker prefers frames the focus check passes, v2.81.1; rolling_buffer.phone_settings passed to the capture thread, v2.82.0)
 # PURPOSE: Main entry point for the multi-cam image pipeline. Schedules per-
 #          camera capture cycles at their configured cadences, runs each
 #          frame through a four-stage pre-VLM filter (trivial std-dev gate,
@@ -103,6 +103,9 @@ if __package__ in (None, ""):
     from tools.pipeline.retention import sweep as retention_sweep, sweep_raw as retention_sweep_raw
     from tools.pipeline.golden_windows import camera_uses_golden_windows, camera_golden_cfg, is_dt_in_golden_windows, is_daylight
     from tools.pipeline.gem_poster import post_gem, should_post, load_dotenv, trim_caption, webhook_for_camera
+    from tools.pipeline.classifier_emoji import (
+        compose_gem_caption, score_jpeg, settings as classifier_settings, record_result as record_classifier_result,
+    )
     from tools.pipeline.ig_poster import (
         build_caption,
         pick_hashtags,
@@ -129,6 +132,9 @@ else:
     from .retention import sweep as retention_sweep, sweep_raw as retention_sweep_raw
     from .golden_windows import camera_uses_golden_windows, camera_golden_cfg, is_dt_in_golden_windows, is_daylight
     from .gem_poster import post_gem, should_post, load_dotenv, trim_caption, webhook_for_camera
+    from .classifier_emoji import (
+        compose_gem_caption, score_jpeg, settings as classifier_settings, record_result as record_classifier_result,
+    )
     from .ig_poster import (
         build_caption,
         pick_hashtags,
@@ -1399,8 +1405,20 @@ def run_cycle(camera_name: str, camera_cfg: dict, cfg: dict, schema: dict,
             # IG lane below uses the untrimmed caption_draft by design.
             _caption = trim_caption(vlm_result["metadata"].get("caption_draft", "") or "")
             _score = vlm_result["metadata"].get("overall_score")
-            if _score is not None:
-                _caption = f"{_caption}\n⭐ {_score}/100"
+            # v2.89.0: s7-cam gems show the combined classifier's emoji
+            # (❤️/❌/🧐) instead of "⭐ N/100". The model runs in the
+            # localhost scorer service, never in this daemon; any failure
+            # returns None and the caption keeps the old ⭐ line.
+            _cls_cfg = classifier_settings(cfg)
+            _cls_result = None
+            if _cls_cfg["enabled"] and camera_name in _cls_cfg["cameras"]:
+                _cls_result = score_jpeg(jpeg_bytes, _cls_cfg["url"], _cls_cfg["timeout"])
+                if _cls_result is not None:
+                    log.info("%s: classifier emoji %s (%s, x=%s, probs=%s) gem=%s old_score=%s",
+                             camera_name, _cls_result.get("emoji"), _cls_result.get("source"),
+                             _cls_result.get("x_score"), _cls_result.get("head_probs"),
+                             store_result.get("gem_id"), _score)
+                    record_classifier_result(db_path, store_result.get("gem_id"), _cls_result)
             # 99%-er: a frame-filling, ridiculous, claw-out bird (Boss's bar).
             # v2.73.0: >=87 (was >=90), re-derived when the score went to five
             # axes — the same frame scores differently on the new scale, so a
@@ -1409,8 +1427,11 @@ def run_cycle(camera_name: str, camera_cfg: dict, cfg: dict, schema: dict,
             # shot" lands (id 2825208: three hens, coverage 70, 80 on the old
             # scale), which is the definition of the ping. Backtested at 7.0
             # @-mentions/day against 6.1/day today — parity, not a firehose.
-            if isinstance(_score, int) and _score >= _BIRD_SELFIE_PING_SCORE:
-                _caption = f"<@293569238386606080> BIRD SELFIE 💯\n{_caption}"
+            # v2.89.0: the ping logic moved into compose_gem_caption unchanged
+            # (same _BIRD_SELFIE_PING_SCORE on the old score); with a classifier
+            # result the 💯 is dropped from the ping line.
+            _caption = compose_gem_caption(_caption, _score, camera_name, _cls_result,
+                                           _BIRD_SELFIE_PING_SCORE, _cls_cfg["cameras"])
             # v2.67.1: honour the return value. This used to set
             # posted_to_discord=True unconditionally, so a gem that Discord
             # rejected still logged as posted — which is exactly how four

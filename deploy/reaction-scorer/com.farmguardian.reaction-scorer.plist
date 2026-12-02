@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+Author: Claude Opus 5.5 (Bubba)
+Date: 02-Dec-2026
+PURPOSE: LaunchAgent for the localhost S7 gem scorer (tools/reaction_classifier/serve_cascade.py,
+         v2.89.0). Loads CLIP ViT-L-14 (the ❌ filter) and CLIP ViT-B/32 + the AdaBoost MLP 4 head once,
+         listens on 127.0.0.1:8791. The pipeline daemon calls it with a 3 s timeout and falls back to
+         the old ⭐ line if it is down. Environment: the T4 venv /Volumes/Team 4TB/venvs/farm-guardian-clip
+         (torch 2.15, transformers, open_clip_torch 3.2.0, torchvision). Install:
+           cp deploy/reaction-scorer/com.farmguardian.reaction-scorer.plist ~/Library/LaunchAgents/
+           launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.farmguardian.reaction-scorer.plist
+SRP/DRY check: Pass — same shape as deploy/pipeline/com.farmguardian.pipeline.plist.
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.farmguardian.reaction-scorer</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Volumes/Team 4TB/venvs/farm-guardian-clip/bin/python</string>
+        <string>tools/reaction_classifier/serve_cascade.py</string>
+        <string>--port</string>
+        <string>8791</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/macmini/GitHub/farm-guardian</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+        <key>HF_HUB_OFFLINE</key>
+        <string>1</string>
+        <key>TRANSFORMERS_OFFLINE</key>
+        <string>1</string>
+    </dict>
+
+    <key>StandardOutPath</key>
+    <string>/Users/macmini/Library/Logs/farm-reaction-scorer.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>/Users/macmini/Library/Logs/farm-reaction-scorer.log</string>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <key>KeepAlive</key>
+    <true/>
+
+    <key>ThrottleInterval</key>
+    <integer>30</integer>
+</dict>
+</plist>

@@ -2,7 +2,7 @@
 
 Author: Claude Sonnet 5.5
 Date: 01-Dec-2026
-PURPOSE: Checks weighted fits reduce to the unweighted fit with uniform weights, SAMME and gradient
+PURPOSE: Checks save_samme/load_samme round-trips a SAMME-MLP head (02-Dec-2026, Claude Opus 5.5), weighted fits reduce to the unweighted fit with uniform weights, SAMME and gradient
          boosting learn a separable toy problem, report() metrics are correct on a hand case, and
          burst-grouped splitting keeps a burst on one side. No weights, images or network.
          Run from the repo root: python -m unittest tools.reaction_classifier.test_boosting
@@ -26,6 +26,19 @@ def toy(n=60, seed=0):
     x = torch.nn.functional.normalize(torch.randn(n, 16, generator=g), dim=-1)
     label = (x[:, 0] > 0).long() + (x[:, 1] > 0.3).long()
     return x, torch.nn.functional.one_hot(label, 3).float()
+
+
+class SammeExport(unittest.TestCase):
+    def test_save_load_round_trip(self):
+        import tempfile
+        x, y = toy()
+        predict = B.samme(x, y, 0, {"mlp": lambda *a, **k: B.fit_mlp(*a, width=4, max_iter=50, **k)}, 3)
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "head.npz"
+            B.save_samme(path, predict, ["approve", "reject", "unsure"], "rev")
+            loaded, classes, revision = B.load_samme(path)
+        self.assertEqual((classes, revision), (["approve", "reject", "unsure"], "rev"))
+        self.assertTrue(torch.allclose(loaded(x), predict(x), atol=1e-6))
 
 
 class Boosting(unittest.TestCase):

@@ -8,6 +8,8 @@ PURPOSE: Weak learners (linear, small MLP, Hopfield) that return class probabili
          (non-boosted control). Also `report`, the metric set used for every model (accuracy,
          log loss, per-class recall/precision, one-vs-rest ROC AUC, training-majority baseline).
          Heads come from classifier.fit / hopfield.fit (weights argument added for boosting).
+         02-Dec-2026 (Claude Opus 5.5, Bubba): save_samme/load_samme export a fitted SAMME-MLP head so
+         the deployed AdaBoost MLP 4 (serve_cascade.py) can be loaded without refitting.
 SRP/DRY check: Pass — no new head implementations except the residual (MSE) stage fit, which
          classifier.fit (cross-entropy) cannot express.
 """
@@ -28,8 +30,9 @@ L2 = classifier.L2
 class Learner:
     """Fitted head with predict(x) -> probabilities (n, K) and train_predict() for in-sample error."""
 
-    def __init__(self, predict, train_predict):
+    def __init__(self, predict, train_predict, head=None):
         self.predict, self.train_predict = predict, train_predict
+        self.head = head  # the underlying nn.Module when there is one (needed by save_samme)
 
 
 def _softmax_head(head):
@@ -46,7 +49,7 @@ def fit_linear(x, y, seed, weights=None, **_):
 
 def fit_mlp(x, y, seed, weights=None, width=classifier.MLP_WIDTH, max_iter=150):
     head = classifier.fit(x, y, y.shape[1], seed, weights, width, max_iter)
-    return Learner(_softmax_head(head), lambda: _softmax_head(head)(x))
+    return Learner(_softmax_head(head), lambda: _softmax_head(head)(x), head)
 
 
 def fit_hopfield(variant):
@@ -106,7 +109,47 @@ def samme(x, y, seed, learner_fits, rounds):
         return sum(ai * m.predict(q) for ai, m in zip(a, kept))
     predict.rounds_used = len(kept)
     predict.names = names
+    predict.learners = kept
+    predict.alphas = a
     return predict
+
+
+# ---------------------------------------------------------------- export / load of a fitted SAMME-MLP head
+def save_samme(path, predict, classes, revision):
+    """Write a fitted samme() predictor whose learners are all two-layer MLPs (fit_mlp) to one .npz.
+
+    Layout: kind="samme_mlp", alphas (normalized, sum 1), for each learner i hidden_weight_i,
+    hidden_bias_i, weight_i, bias_i; plus classes and the CLIP revision the embeddings came from."""
+    arrays = {"kind": np.array("samme_mlp"), "classes": np.array(classes), "revision": np.array(revision),
+              "alphas": np.asarray(predict.alphas, dtype=np.float32)}
+    for i, learner in enumerate(predict.learners):
+        layers = [m for m in learner.head.modules() if isinstance(m, nn.Linear)] if learner.head is not None else []
+        if len(layers) != 2:
+            raise ValueError("save_samme only exports SAMME heads built from two-layer MLP learners")
+        arrays[f"hidden_weight_{i}"] = layers[0].weight.detach().numpy()
+        arrays[f"hidden_bias_{i}"] = layers[0].bias.detach().numpy()
+        arrays[f"weight_{i}"] = layers[1].weight.detach().numpy()
+        arrays[f"bias_{i}"] = layers[1].bias.detach().numpy()
+    np.savez(path, **arrays)
+
+
+def load_samme(path):
+    """Read a save_samme file. Returns (predict(x) -> probabilities, classes list, revision str).
+
+    predict reproduces samme()'s output: the alpha-weighted average of each MLP's softmax."""
+    with np.load(path, allow_pickle=False) as f:
+        if f["kind"].item() != "samme_mlp":
+            raise ValueError(f"{path} is not a samme_mlp head")
+        alphas = torch.from_numpy(f["alphas"])
+        layers = [tuple(torch.from_numpy(f[f"{k}_{i}"]) for k in ("hidden_weight", "hidden_bias", "weight", "bias"))
+                  for i in range(len(alphas))]
+        classes, revision = f["classes"].tolist(), f["revision"].item()
+
+    def predict(x):
+        with torch.no_grad():
+            return sum(a * F.linear(F.gelu(F.linear(x, hw, hb)), w, b).softmax(-1)
+                       for a, (hw, hb, w, b) in zip(alphas, layers))
+    return predict, classes, revision
 
 
 def _fit_residual(x, target, seed, kind, width=classifier.MLP_WIDTH):

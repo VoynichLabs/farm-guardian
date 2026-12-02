@@ -2,7 +2,7 @@
 Author: Claude Sonnet 5.5 (original text: Horst)
 Date: 01-Dec-2026
 PURPOSE: How to build the dataset from the farm-guardian archive and run the CLIP head comparison.
-SRP/DRY check: Pass — collector docs replaced; modeling text kept as Horst wrote it.
+SRP/DRY check: Pass — collector docs replaced; modeling text kept as Horst wrote it. 02-Dec-2026 (Claude Opus 5.5, Bubba): "Deployed: the S7 gem emoji" section added.
 -->
 # Farm Guardian reaction classifier
 
@@ -55,3 +55,35 @@ Source consulted on 2026-12-01 was the pinned model file metadata. The downloade
 ## Boosting experiments
 
 `snapshot.py` freezes a dataset, `run_boosting.py` compares boosted and ensemble heads on it (results in `docs/1-Dec-2026-reaction-classifier-boosting-results.md`). Run both with the venv python from the repo root, passing paths as arguments.
+
+## Deployed: the S7 gem emoji (combined classifier, v2.89.0, 02-Dec-2026)
+
+S7 gem posts in Arena #farm carry an emoji from the combined classifier instead of the old "⭐ N/100" line.
+The old VLM score is still computed and still drives `should_post` and the Boss's BIRD SELFIE ping.
+
+1. ❌ filter: open_clip ViT-L-14 (OpenAI weights), prompts "animal showing back" vs "chicken", softmax at
+   logit scale 100 on L2-normalized features. P("animal showing back") >= 0.4349 means ❌ (threshold picked on
+   train days only; `experiments/clip-wrong-filter/cascade.py`, RESULTS.md round 3: 0.67 vs 0.61 holdout accuracy).
+2. Otherwise the AdaBoost MLP 4 head on normalized CLIP ViT-B/32 embeddings: approve ❤️, reject ❌, unsure 🧐.
+
+Rule: `cascade_rule.py`. Head: `export_ada_head.py` refits ada_mlp4 (10 rounds, width 4, max_iter 50, seed 0) on all
+358 eligible images of `snapshot_20261201` and writes `result_compare/ada_mlp4_head.npz` (+ `.json`) on the T4.
+Service: `serve_cascade.py`, 127.0.0.1:8791, `POST /score` (JPEG body) and `GET /health`, run by LaunchAgent
+`com.farmguardian.reaction-scorer` (`deploy/reaction-scorer/`), log `~/Library/Logs/farm-reaction-scorer.log`.
+The pipeline daemon only calls it (`tools/pipeline/classifier_emoji.py`, 3 s timeout); if it is down the post keeps
+the old ⭐ line and logs a warning. Results are stored in `image_archive.classifier_json`.
+
+Environment (one, for the service): `/Volumes/Team 4TB/venvs/farm-guardian-clip` (Python 3.15, torch 2.15,
+transformers 5.24, plus open_clip_torch 3.2.0 (`--no-deps`), timm, torchvision 0.29.2, ftfy, wcwidth added
+02-Dec-2026; open_clip 4.x dropped the OpenAI TorchScript loader). CLIP-L weights:
+`/Volumes/Team 4TB/data/farm-guardian-clip/model-vit-l-14/ViT-L-14.pt` (copy of the farm NAS
+`models/clip-cache/ViT-L-14.pt`, sha256 b8cca3fd…a03836). Never put a venv or uv cache on the NAS.
+
+```bash
+PY="/Volumes/Team 4TB/venvs/farm-guardian-clip/bin/python"
+"$PY" tools/reaction_classifier/export_ada_head.py --snapshot "/Volumes/Team 4TB/data/farm-guardian-clip/snapshot_20261201"
+curl -s http://127.0.0.1:8791/health
+curl -s --data-binary @some.jpg http://127.0.0.1:8791/score
+launchctl kickstart -k gui/$(id -u)/com.farmguardian.reaction-scorer   # after changing the head or code
+```
+Turn it off without a deploy: `"classifier_emoji": {"enabled": false}` in tools/pipeline/config.json (read at daemon start).

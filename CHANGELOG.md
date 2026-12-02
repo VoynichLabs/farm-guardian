@@ -4,6 +4,18 @@ All notable changes to Farm Guardian are documented here. Follows [Semantic Vers
 
 ## [Unreleased] - 2026-08-01
 
+### v2.89.0 — S7 gem posts show the combined classifier's emoji instead of "⭐ N/100" (Claude Opus 5.5, Bubba) — 02-Dec-2026
+
+**Why:** OpenMind asked in Arena #farm for the S7 gem posts to carry the new combined classifier's call instead of the VLM rating. Measured today on the matched holdout: 67% for the cascade vs 61% for the best head alone (`experiments/clip-wrong-filter/RESULTS.md`, round 3, merged in from `clip-wrong-filter-test`).
+**What:**
+- `tools/reaction_classifier/cascade_rule.py`: the rule. CLIP ViT-L-14 P("animal showing back" vs "chicken") >= 0.4349 → ❌; else the AdaBoost MLP 4 head's argmax: approve ❤️, reject ❌, unsure 🧐.
+- `boosting.save_samme` / `load_samme` export a fitted SAMME-MLP head. `export_ada_head.py` refits ada_mlp4 with seed 0 on all 358 eligible images of `snapshot_20261201` and writes `/Volumes/Team 4TB/data/farm-guardian-clip/result_compare/ada_mlp4_head.npz` (+ `.json`).
+- `serve_cascade.py`: localhost-only scorer (127.0.0.1:8791, `POST /score`, `GET /health`) that loads both models once (MPS, about 150 ms per picture). LaunchAgent `com.farmguardian.reaction-scorer` (`deploy/reaction-scorer/`), log `~/Library/Logs/farm-reaction-scorer.log`. Environment: the T4 venv `farm-guardian-clip`, with open_clip_torch 3.2.0, timm, torchvision, ftfy and wcwidth added. CLIP-L weights were copied from the farm NAS to `farm-guardian-clip/model-vit-l-14/` on the T4.
+- `tools/pipeline/classifier_emoji.py` + `orchestrator.run_cycle`: for s7-cam only, the gem JPEG goes to the scorer with a 3 s timeout. If it answers, the ⭐ line becomes the emoji, and the BIRD SELFIE ping (still on the old score, threshold 87, unchanged) loses its 💯. On any failure the caption is exactly the old one and a warning is logged. The old score computation and `should_post` are untouched; the models are never loaded in the daemon. Optional config block `classifier_emoji` {enabled, url, timeout_seconds, cameras}.
+- New late column `image_archive.classifier_json` (result JSON for each scored gem), plus an INFO log line `s7-cam: classifier emoji …`.
+- Tests: `tools/pipeline/test_classifier_emoji.py` (emoji mapping, caption, fallback, config guard, DB write); `test_boosting.SammeExport` (export round trip).
+**Revert:** set `"classifier_emoji": {"enabled": false}` in `tools/pipeline/config.json` and kickstart `com.farmguardian.pipeline` (captions go back to ⭐), or revert the commit. Unload the scorer with `launchctl bootout gui/$(id -u)/com.farmguardian.reaction-scorer`. The added column is nullable and unused by anything else.
+
 ### v2.88.0 — RBF-SVM head and source-only baseline for the reaction classifier (Claude Sonnet 5.5) — 01-Dec-2026
 
 **Why:** OpenMind (following Horst) asked whether an RBF SVM beats the existing heads and whether a photo-source shortcut explains the scores. Results: `docs/1-Dec-2026-reaction-classifier-svm-source-baseline.md`.
