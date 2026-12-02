@@ -412,6 +412,9 @@ size before swapping a month. `com.farmguardian.archive-to-nas` does last month 
 itself belongs to the shared farm setup (`~/bubba-workspace/machine-status/FARM-NAS.md`); do not change its
 shares, NFS or users from this repo. If old photos 404 on the site, check the NAS first:
 `nc -z -G 3 192.168.0.66 2049`. Plan: [`docs/30-Nov-2026-bird-photos-to-12tb-nas-plan.md`](docs/30-Nov-2026-bird-photos-to-12tb-nas-plan.md).
+The NAS is shared by everybody in Autoresearch Arena (also `/mnt/farm` on Jethro and Cletus, both at the farm, not Son's place);
+NEW big data goes there, not Team 4TB or Samsung (existing data there stays put). Org playbook:
+https://github.com/Autoresearch-Arena/internal/blob/main/docs/farm-nas.md (2-Dec-2026, Claude Opus 5.5 Medium).
 
 ## LM Studio — LOAD-BEARING PRODUCTION DEPENDENCY, READ BEFORE TOUCHING
 
