@@ -132,8 +132,10 @@ class Record(unittest.TestCase):
                           "VALUES ('s7-cam', 't', 'strong', '{}')")
             ce.record_result(db, 1, {"emoji": "🧐", "label": "unsure"})
             with closing(sqlite3.connect(db)) as c:
-                stored = c.execute("SELECT classifier_json FROM image_archive WHERE id = 1").fetchone()[0]
+                stored, rating = c.execute(
+                    "SELECT classifier_json, classifier_rating FROM image_archive WHERE id = 1").fetchone()
             self.assertEqual(json.loads(stored)["emoji"], "🧐")
+            self.assertEqual(rating, "unsure")
 
     def test_record_failure_is_only_a_warning(self):
         with self.assertLogs("pipeline.classifier_emoji", level="WARNING"):

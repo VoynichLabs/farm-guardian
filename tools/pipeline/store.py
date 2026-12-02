@@ -1,5 +1,5 @@
 # Author: Claude Opus 4.6 (1M context), Claude Opus 4.7 (1M context) — IG columns 20-Apr-2026, story columns 20-Apr-2026 (Phase 2); Claude Sonnet 4.6 (edits 27-April-2026 — store_raw() for vlm_bypass cameras, v2.37.13; 04-May-2026 — sqlite timeout=30 to fix DB lock errors, v2.40.2); Claude Fable 5 (edits 16-July-2026 — reel_permalink/reel_posted_at columns + ig_posted_captions ledger table, v2.47.0); Claude Sonnet 5 Extra (edits 03-Aug-2026 — store_raw refactored onto shared _store_bypass_frame; new store_keyframe() for the permanent multi-day time-lapse tier, v2.60.0); Claude Opus 5 (edits 21-Sep-2026 — standout_bird stored in the any_special_chick column, apparent_age_days written NULL, v2.74.0); Claude Opus 5.5 (edits 29-Nov-2026 — every SQLite connection is now closed explicitly via contextlib.closing; `with sqlite3.connect() as c` only commits, it never closes, and the leaked handles hit the daemon's 256-fd limit, v2.81.0)
-# Date: 13-April-2026 (last touched 02-Dec-2026; Claude Opus 5.5 (Bubba) added the classifier_json late column, v2.89.0; 01-Dec-2026 Claude Sonnet 5.5 added the archive_reactions table via ensure_schema, v2.85.0)
+# Date: 13-April-2026 (last touched 02-Dec-2026; Claude Opus 5.5 (Bubba) added the classifier_json late column, v2.89.0, and classifier_rating, v2.89.1; 01-Dec-2026 Claude Sonnet 5.5 added the archive_reactions table via ensure_schema, v2.85.0)
 # PURPOSE: Persist a captured + enriched image. Writes JPEG to disk per tier
 #          (full-res for share_worth=strong, downscaled for decent, discard
 #          for skip), writes a sidecar .json next to the JPEG, and inserts a
@@ -123,6 +123,10 @@ _LATE_COLUMNS = [
     # (emoji, label, source, x_score, head_probs), written after scoring by
     # classifier_emoji.record_result. NULL for every frame it did not score.
     ("classifier_json",               "classifier_json TEXT"),
+    # v2.89.1 (02-Dec-2026, OpenMind): plain classifier-rating label for data
+    # generation — 'approve' / 'reject' / 'unsure' — so exports need no JSON
+    # parsing. Written alongside classifier_json; NULL when not scored.
+    ("classifier_rating",             "classifier_rating TEXT"),
 ]
 
 # v2.47.0 (16-Jul-2026): every caption actually published to IG is persisted

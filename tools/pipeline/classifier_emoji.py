@@ -11,7 +11,8 @@
 #          (still gated on the old VLM score threshold) loses its 💯. Any scorer
 #          failure (down, timeout, bad JSON, unknown emoji) returns None and the
 #          caption falls back to exactly the old ⭐ form, so posting never breaks.
-#          record_result() stores the result JSON in image_archive.classifier_json.
+#          record_result() stores the result JSON in image_archive.classifier_json
+#          and the plain label in image_archive.classifier_rating (v2.89.1).
 #          Stdlib only (urllib, json, sqlite3).
 # SRP/DRY check: Pass — the decision rule lives in tools/reaction_classifier/
 #                cascade_rule.py (the service); this module only calls it and
@@ -83,12 +84,13 @@ def compose_gem_caption(caption: str, score, camera_name: str, classifier_result
 
 
 def record_result(db_path: Path, gem_id, result: dict) -> None:
-    """Best-effort write of the scorer result to image_archive.classifier_json."""
+    """Best-effort write of the scorer result to image_archive.classifier_json
+    and its label (approve/reject/unsure) to image_archive.classifier_rating."""
     if gem_id is None or result is None:
         return
     try:
         with closing(sqlite3.connect(str(db_path), timeout=10)) as db, db:
-            db.execute("UPDATE image_archive SET classifier_json = ? WHERE id = ?",
-                       (json.dumps(result, ensure_ascii=False), gem_id))
+            db.execute("UPDATE image_archive SET classifier_json = ?, classifier_rating = ? WHERE id = ?",
+                       (json.dumps(result, ensure_ascii=False), result.get("label"), gem_id))
     except Exception as e:  # noqa: BLE001
         log.warning("could not record classifier result for gem %s: %s", gem_id, e)

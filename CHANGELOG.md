@@ -4,6 +4,11 @@ All notable changes to Farm Guardian are documented here. Follows [Semantic Vers
 
 ## [Unreleased] - 2026-08-01
 
+### v2.89.1 — classifier_rating column (Claude Opus 5.5, Bubba) — 02-Dec-2026
+
+**Why:** OpenMind asked for a "classifier-rating" column for data generation.
+**What:** new late column `image_archive.classifier_rating` (approve / reject / unsure), written by `classifier_emoji.record_result` next to `classifier_json`. SQL-safe name with an underscore. Test extended.
+
 ### v2.89.0 — S7 gem posts show the combined classifier's emoji instead of "⭐ N/100" (Claude Opus 5.5, Bubba) — 02-Dec-2026
 
 **Why:** OpenMind asked in Arena #farm for the S7 gem posts to carry the new combined classifier's call instead of the VLM rating. Measured today on the matched holdout: 67% for the cascade vs 61% for the best head alone (`experiments/clip-wrong-filter/RESULTS.md`, round 3, merged in from `clip-wrong-filter-test`).
