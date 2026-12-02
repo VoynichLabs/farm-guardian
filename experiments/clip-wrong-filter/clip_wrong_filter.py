@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Author: Claude Opus 5.5 (Bubba)
-# Date: 02-December-2026
+# Date: 02-December-2026 (round 2 prompt sets added same day)
 # PURPOSE: One-off experiment asked for by OpenMind in Arena #farm: can a CLIP
 #          zero-shot text classifier ("animal showing back" vs "chicken") catch
 #          most S7 gem pictures that people marked with an X (image_labels.label
@@ -34,6 +34,18 @@ PROMPT_SETS = {
               "a photo of an empty yard with no animals",
               "a close-up of feathers with no head visible",
               "a photo of a chicken looking at the camera"],
+    # Round 2 (OpenMind, 02-Dec-2026): add classes for the missed ❌ kinds seen in
+    # round 1 — bird cut off at the frame edge, comb filling the frame, head cut off.
+    "failure_short": ["animal showing back",
+                      "chicken cut off at the edge of the photo",
+                      "extreme close-up of a chicken comb",
+                      "chicken with its head cut off by the frame",
+                      "chicken"],
+    "failure_templated": ["a photo of a chicken showing its back to the camera",
+                          "a photo of a chicken cut off at the edge of the frame",
+                          "an extreme close-up of a red chicken comb filling the frame",
+                          "a photo of a chicken whose head is outside the frame",
+                          "a photo of a whole chicken with its head and face clearly visible"],
 }
 
 

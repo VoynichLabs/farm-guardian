@@ -116,5 +116,79 @@
         "flag_rate_silent": 0.615
       }
     ]
+  },
+  "failure_short": {
+    "auc_wrong_vs_liked": 0.8,
+    "auc_wrong_vs_silent": 0.684,
+    "auc_wrong_vs_all_others": 0.708,
+    "operating_points": [
+      {
+        "threshold": 0.5,
+        "recall_wrong": 0.987,
+        "flag_rate_liked": 0.893,
+        "flag_rate_silent": 0.956
+      },
+      {
+        "threshold": 0.8432,
+        "recall_wrong": 0.5,
+        "flag_rate_liked": 0.132,
+        "flag_rate_silent": 0.259
+      },
+      {
+        "threshold": 0.7922,
+        "recall_wrong": 0.692,
+        "flag_rate_liked": 0.231,
+        "flag_rate_silent": 0.411
+      },
+      {
+        "threshold": 0.758,
+        "recall_wrong": 0.795,
+        "flag_rate_liked": 0.331,
+        "flag_rate_silent": 0.516
+      },
+      {
+        "threshold": 0.6788,
+        "recall_wrong": 0.897,
+        "flag_rate_liked": 0.587,
+        "flag_rate_silent": 0.747
+      }
+    ]
+  },
+  "failure_templated": {
+    "auc_wrong_vs_liked": 0.648,
+    "auc_wrong_vs_silent": 0.495,
+    "auc_wrong_vs_all_others": 0.53,
+    "operating_points": [
+      {
+        "threshold": 0.5,
+        "recall_wrong": 1.0,
+        "flag_rate_liked": 1.0,
+        "flag_rate_silent": 1.0
+      },
+      {
+        "threshold": 0.9721,
+        "recall_wrong": 0.5,
+        "flag_rate_liked": 0.289,
+        "flag_rate_silent": 0.529
+      },
+      {
+        "threshold": 0.9643,
+        "recall_wrong": 0.692,
+        "flag_rate_liked": 0.463,
+        "flag_rate_silent": 0.677
+      },
+      {
+        "threshold": 0.9545,
+        "recall_wrong": 0.795,
+        "flag_rate_liked": 0.62,
+        "flag_rate_silent": 0.794
+      },
+      {
+        "threshold": 0.9313,
+        "recall_wrong": 0.897,
+        "flag_rate_liked": 0.843,
+        "flag_rate_silent": 0.929
+      }
+    ]
   }
 }

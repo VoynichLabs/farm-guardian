@@ -29,3 +29,16 @@ Not "most" at a usable flag rate. It is a decent pre-filter for the back-view ty
 CLIP image embeddings trained on these labels (see the reaction-svm branch for a related effort).
 Caveat: 78 ❌ examples, one camera, labels from a handful of people; no held-out split was needed
 for zero-shot, but the numbers are noisy.
+
+## Round 2 — failure-type classes (OpenMind, same day)
+Added classes for the missed kinds: bird cut off at the frame edge, comb filling the frame,
+head cut off, plus the back view, against one "good chicken" class. Score = 1 - P(good).
+- Short prompts ("chicken cut off at the edge of the photo", "extreme close-up of a chicken comb",
+  "chicken with its head cut off by the frame", "animal showing back" vs "chicken"):
+  AUC 0.80 vs liked, 0.68 vs silent. Same as the literal pair. At 80% of ❌ caught it still flags
+  33% of liked and 52% of silent pictures. No gain.
+- Long templated versions with "a whole chicken with its head and face clearly visible" as the
+  good class: AUC 0.65 vs liked, 0.50 vs silent (a coin flip). Worse.
+Verdict: more text classes do not fix it. CLIP sees most S7 frames as "a chicken partly cut off"
+because the camera sits at the waterer and nearly every frame is a close, partial bird; the
+❌ judgment is finer than what a prompt can express. Next step is a probe trained on the labels.
