@@ -1,0 +1,120 @@
+{
+  "n": {
+    "wrong": 78,
+    "liked": 121,
+    "silent": 637,
+    "other": 61
+  },
+  "missing_files": 0,
+  "literal": {
+    "auc_wrong_vs_liked": 0.795,
+    "auc_wrong_vs_silent": 0.707,
+    "auc_wrong_vs_all_others": 0.718,
+    "operating_points": [
+      {
+        "threshold": 0.5,
+        "recall_wrong": 0.167,
+        "flag_rate_liked": 0.025,
+        "flag_rate_silent": 0.06
+      },
+      {
+        "threshold": 0.1229,
+        "recall_wrong": 0.5,
+        "flag_rate_liked": 0.165,
+        "flag_rate_silent": 0.279
+      },
+      {
+        "threshold": 0.059,
+        "recall_wrong": 0.692,
+        "flag_rate_liked": 0.273,
+        "flag_rate_silent": 0.388
+      },
+      {
+        "threshold": 0.0407,
+        "recall_wrong": 0.795,
+        "flag_rate_liked": 0.339,
+        "flag_rate_silent": 0.46
+      },
+      {
+        "threshold": 0.0175,
+        "recall_wrong": 0.897,
+        "flag_rate_liked": 0.479,
+        "flag_rate_silent": 0.598
+      }
+    ]
+  },
+  "templated": {
+    "auc_wrong_vs_liked": 0.779,
+    "auc_wrong_vs_silent": 0.734,
+    "auc_wrong_vs_all_others": 0.743,
+    "operating_points": [
+      {
+        "threshold": 0.5,
+        "recall_wrong": 0.0,
+        "flag_rate_liked": 0.0,
+        "flag_rate_silent": 0.002
+      },
+      {
+        "threshold": 0.0024,
+        "recall_wrong": 0.5,
+        "flag_rate_liked": 0.149,
+        "flag_rate_silent": 0.188
+      },
+      {
+        "threshold": 0.0011,
+        "recall_wrong": 0.692,
+        "flag_rate_liked": 0.223,
+        "flag_rate_silent": 0.295
+      },
+      {
+        "threshold": 0.0005,
+        "recall_wrong": 0.795,
+        "flag_rate_liked": 0.331,
+        "flag_rate_silent": 0.44
+      },
+      {
+        "threshold": 0.0002,
+        "recall_wrong": 0.897,
+        "flag_rate_liked": 0.587,
+        "flag_rate_silent": 0.706
+      }
+    ]
+  },
+  "multi": {
+    "auc_wrong_vs_liked": 0.745,
+    "auc_wrong_vs_silent": 0.697,
+    "auc_wrong_vs_all_others": 0.7,
+    "operating_points": [
+      {
+        "threshold": 0.5,
+        "recall_wrong": 0.026,
+        "flag_rate_liked": 0.025,
+        "flag_rate_silent": 0.014
+      },
+      {
+        "threshold": 0.0407,
+        "recall_wrong": 0.5,
+        "flag_rate_liked": 0.14,
+        "flag_rate_silent": 0.217
+      },
+      {
+        "threshold": 0.0113,
+        "recall_wrong": 0.692,
+        "flag_rate_liked": 0.339,
+        "flag_rate_silent": 0.424
+      },
+      {
+        "threshold": 0.0061,
+        "recall_wrong": 0.795,
+        "flag_rate_liked": 0.446,
+        "flag_rate_silent": 0.534
+      },
+      {
+        "threshold": 0.004,
+        "recall_wrong": 0.897,
+        "flag_rate_liked": 0.595,
+        "flag_rate_silent": 0.615
+      }
+    ]
+  }
+}
