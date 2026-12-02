@@ -1,0 +1,76 @@
+{
+  "n_train": 309,
+  "n_test": 49,
+  "test_counts": {
+    "approve": 17,
+    "reject": 26,
+    "unsure": 6
+  },
+  "x_threshold_from_train": 0.4349,
+  "x_filter_on_train": {
+    "reject_precision": 0.7,
+    "reject_recall": 0.143,
+    "flagged": 10
+  },
+  "x_filter_alone_on_test": {
+    "accuracy": 0.51,
+    "approve_recall": 0.941,
+    "approve_precision": 0.444,
+    "reject_recall": 0.346,
+    "reject_precision": 0.692
+  },
+  "x_flagged_on_test": 13,
+  "heads": {
+    "ada_mlp4": {
+      "head_alone": {
+        "accuracy": 0.612,
+        "approve_recall": 0.941,
+        "approve_precision": 0.485,
+        "reject_recall": 0.538,
+        "reject_precision": 0.875
+      },
+      "cascade": {
+        "accuracy": 0.673,
+        "approve_recall": 0.882,
+        "approve_precision": 0.577,
+        "reject_recall": 0.692,
+        "reject_precision": 0.783
+      },
+      "flips_to_reject": 7
+    },
+    "svm_unweighted": {
+      "head_alone": {
+        "accuracy": 0.51,
+        "approve_recall": 1.0,
+        "approve_precision": 0.415,
+        "reject_recall": 0.308,
+        "reject_precision": 1.0
+      },
+      "cascade": {
+        "accuracy": 0.612,
+        "approve_recall": 0.941,
+        "approve_precision": 0.516,
+        "reject_recall": 0.538,
+        "reject_precision": 0.778
+      },
+      "flips_to_reject": 10
+    },
+    "single_mlp32": {
+      "head_alone": {
+        "accuracy": 0.408,
+        "approve_recall": 1.0,
+        "approve_precision": 0.37,
+        "reject_recall": 0.115,
+        "reject_precision": 1.0
+      },
+      "cascade": {
+        "accuracy": 0.571,
+        "approve_recall": 0.941,
+        "approve_precision": 0.485,
+        "reject_recall": 0.462,
+        "reject_precision": 0.75
+      },
+      "flips_to_reject": 13
+    }
+  }
+}
