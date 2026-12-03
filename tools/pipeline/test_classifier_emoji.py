@@ -119,7 +119,7 @@ class Fallback(unittest.TestCase):
         self.assertEqual(ce.settings({})["cameras"], ("s7-cam",))
         self.assertEqual(ce.settings(None)["timeout"], 15.0)
         with self.assertLogs("pipeline.classifier_emoji", level="WARNING"):
-            self.assertEqual(ce.settings({"classifier_emoji": {"timeout_seconds": "soon"}})["timeout"], 3.0)
+            self.assertEqual(ce.settings({"classifier_emoji": {"timeout_seconds": "soon"}})["timeout"], 15.0)
 
 
 class Record(unittest.TestCase):
