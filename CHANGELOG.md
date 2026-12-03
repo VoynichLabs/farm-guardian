@@ -4,6 +4,11 @@ All notable changes to Farm Guardian are documented here. Follows [Semantic Vers
 
 ## [Unreleased] - 2026-08-01
 
+### v2.89.2 — S7 gem posts show the VLM ⭐ score beside the classifier emoji; scorer timeout 3 s -> 15 s (Claude Opus 5.5, Bubba) — 03-Dec-2026
+
+**Why:** OpenMind asked in Arena #farm for the old VLM percentage back on S7 posts, and for the scorer to get more time: the first live post fell back to ⭐ because the scorer answered in about 8 s and the client gave up at 3 s.
+**What:** `classifier_emoji.compose_gem_caption` now writes "<emoji> ⭐ N/100" (emoji alone if there is no VLM score). `DEFAULT_TIMEOUT_S` 3 -> 15. Fallback, ping rule and other cameras unchanged. Tests updated.
+
 ### v2.89.1 — classifier_rating column (Claude Opus 5.5, Bubba) — 02-Dec-2026
 
 **Why:** OpenMind asked for a "classifier-rating" column for data generation.

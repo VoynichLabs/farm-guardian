@@ -72,15 +72,15 @@ class DecisionRule(unittest.TestCase):
 
 
 class Caption(unittest.TestCase):
-    def test_classifier_replaces_star_line(self):
+    def test_classifier_emoji_sits_beside_star_line(self):
         out = ce.compose_gem_caption("Hen at the waterer.", 82, "s7-cam", {"emoji": "🧐"}, PING)
-        self.assertEqual(out, "Hen at the waterer.\n🧐")
+        self.assertEqual(out, "Hen at the waterer.\n🧐 ⭐ 82/100")
+        self.assertEqual(ce.compose_gem_caption("c", None, "s7-cam", {"emoji": "❌"}, PING), "c\n❌")
 
     def test_ping_kept_on_old_score_without_100_emoji(self):
         out = ce.compose_gem_caption("Big face.", 91, "s7-cam", {"emoji": "❤️"}, PING)
-        self.assertEqual(out, "<@293569238386606080> BIRD SELFIE\nBig face.\n❤️")
+        self.assertEqual(out, "<@293569238386606080> BIRD SELFIE\nBig face.\n❤️ ⭐ 91/100")
         self.assertNotIn("💯", out)
-        self.assertNotIn("⭐", out)
 
     def test_no_ping_below_threshold_even_if_classifier_loves_it(self):
         out = ce.compose_gem_caption("x", 86, "s7-cam", {"emoji": "❤️"}, PING)
@@ -117,7 +117,7 @@ class Fallback(unittest.TestCase):
 
     def test_settings_defaults_and_bad_config(self):
         self.assertEqual(ce.settings({})["cameras"], ("s7-cam",))
-        self.assertEqual(ce.settings(None)["timeout"], 3.0)
+        self.assertEqual(ce.settings(None)["timeout"], 15.0)
         with self.assertLogs("pipeline.classifier_emoji", level="WARNING"):
             self.assertEqual(ce.settings({"classifier_emoji": {"timeout_seconds": "soon"}})["timeout"], 3.0)
 
