@@ -4,6 +4,12 @@ All notable changes to Farm Guardian are documented here. Follows [Semantic Vers
 
 ## [Unreleased] - 2026-08-01
 
+### v2.89.3 — VLM answer allowance 400 -> 1600 tokens so "thinking" models can finish (Claude Opus 5.5 Low) — 08-Dec-2026
+
+**Why:** S7 frames were reaching LM Studio but every judgement came back blank. The loaded model (`inkling-2-mini-uncensored`) ignores every "don't think" switch we tried (`reasoning_effort: none`, `reasoning.effort`, `chat_template_kwargs.enable_thinking=false`); it spent all 400 tokens in its reasoning block and was cut off (`finish_reason: length`, `content: ''`) before writing the JSON. Separately, the phone had been off the LAN since dusk 05-Dec; it came back on its own when the router rebooted for a firmware update on 08-Dec, so the cause of that drop is not known.
+**What:** `tools/pipeline/config.json` `vlm_max_tokens` 400 -> 1600. It is a ceiling, not a target: non-thinking models (Qwen3-VL 4b, Gemma 4 E2B) stop after the JSON as before. A thinking model at ~9 tokens/s can now take ~1–3 min per frame, still inside the 300 s `vlm_timeout_seconds`.
+**Revert:** set it back to 400 and kickstart `com.farmguardian.pipeline`.
+
 ### v2.89.2 — S7 gem posts show the VLM ⭐ score beside the classifier emoji; scorer timeout 3 s -> 15 s (Claude Opus 5.5, Bubba) — 03-Dec-2026
 
 **Why:** OpenMind asked in Arena #farm for the old VLM percentage back on S7 posts, and for the scorer to get more time: the first live post fell back to ⭐ because the scorer answered in about 8 s and the client gave up at 3 s.
