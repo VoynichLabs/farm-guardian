@@ -152,7 +152,7 @@ every tap misses.
 **🔴 NOTHING ALERTED FOR 16½ HOURS, AND THE DASHBOARD LIED.** `birdcatraz-watchdog` watches
 `farm-pi5` only and stayed green (135 clean ticks). Worse, Guardian's `/api/cameras` reported
 `s7-cam online=true` while the capture layer logged its 2,830th consecutive failure — **do not
-trust that `online` flag to mean a camera is working.** Both are open follow-ups. Full detail:
+trust that `online` flag to mean a camera is working.** **✅ 09-Dec-2026 (v2.89.4): `birdcatraz-watchdog` now also watches `s7-cam` and pings Boss after ~15 min of silence.** On 09-Dec the phone's own battery history (`adb shell dumpsys batterystats --history`, look for `plug=none` and `SHUTDOWN`) proved a multi-day outage was a flat battery with no charger feeding it, not Wi-Fi: Wi-Fi sleep is already "never" and the router showed it associated the whole time. Check that history FIRST. The `online` flag is still an open follow-up. Full detail:
 [`docs/25-Aug-2026-s7-guest-network-incident.md`](docs/25-Aug-2026-s7-guest-network-incident.md).
 
 ## A Reolink camera is serving nothing but "snapshot returned None" — CHECK THE PORTS FIRST

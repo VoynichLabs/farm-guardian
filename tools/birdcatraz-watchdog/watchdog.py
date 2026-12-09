@@ -1,5 +1,5 @@
-# Author: Claude Opus 5
-# Date: 04-September-2026
+# Author: Claude Opus 5 (S7 phone check added by Claude Opus 5.5 Low, 09-December-2026)
+# Date: 09-December-2026
 # PURPOSE: Alert on Discord when the Birdcatraz Raspberry Pi (`farm-pi5`) goes
 #          quiet. The Pi has NO battery backup, so "Pi unreachable" is the
 #          cheapest reliable proxy for "the Birdcatraz outdoor circuit lost
@@ -27,6 +27,14 @@
 #          verdict. A device is now considered powered if EITHER it archived a
 #          frame recently OR its port answers; only the absence of BOTH counts
 #          as down. See docs/04-Sep-2026-watchdog-circuit-verdict-fix-plan.md.
+#
+#          09-Dec-2026: ALSO watches the S7 phone (`s7-cam`) on its own,
+#          independent of the Pi. The phone sat dark for ~3 days in Dec-2026
+#          and again the same afternoon with nothing alerting; both times its
+#          battery had run flat because no charger was feeding it (its own
+#          battery history showed plug=none from 06:41). After S7_FAIL_THRESHOLD
+#          consecutive failed probes (~15 min) it posts ONE alert mentioning
+#          Mark and ONE recovery notice, latched in state["s7"].
 #
 #          DELIBERATELY NOT a remediation tool. A power cut cannot be fixed
 #          from the Mini; the only correct output is telling a human sooner.
@@ -110,6 +118,12 @@ WEBHOOK_TIMEOUT_S = 10
 # resolver alone cannot fake an outage. Down only if BOTH fail.
 PI_HOSTS = ("farm-pi5.local", "192.168.0.17")
 PI_HEALTH_PORTS = (8090, 8091)
+
+# S7 phone (s7-cam). Probed on IP Webcam's port; 3 misses at the 5-minute tick
+# = ~15 minutes, long enough to ride out a phone reboot or Wi-Fi reconnect.
+S7_CAMERA_ID = "s7-cam"
+S7_PORT = 8080
+S7_FAIL_THRESHOLD = int(os.environ.get("S7_FAIL_THRESHOLD", "3"))
 
 SERVICE_ROOT.mkdir(parents=True, exist_ok=True)
 logging.basicConfig(
@@ -378,9 +392,61 @@ def build_outage_message(verdict: str, down: list[str], up: list[str]) -> str:
     )
 
 
+def s7_host() -> Optional[str]:
+    """The S7's address from config.json (single source of truth)."""
+    return load_outdoor_devices().get(S7_CAMERA_ID, (None, 0))[0]
+
+
+def check_s7(webhook: str, s7_state: dict) -> dict:
+    """Probe the S7 phone; alert once when it goes quiet, once when it's back.
+
+    Alive = a fresh archived frame OR IP Webcam's port answers (retried once),
+    the same either-signal rule the circuit verdict uses. Returns the new
+    sub-state; never raises into main(), so the Pi check always still runs.
+    """
+    host = s7_host()
+    if not host:
+        log.warning("s7: no address in config.json; skipping")
+        return s7_state
+    alive, detail = device_has_power(S7_CAMERA_ID, host, S7_PORT)
+
+    if alive:
+        if s7_state.get("alerted"):
+            since = s7_state.get("down_since")
+            took = f" It was dark for {_humanise_duration(time.time() - since)}." if since else ""
+            post_discord(f"🟢 **The S7 camera is back.**{took}", webhook, username="farm-s7")
+        log.info("s7 alive — %s", detail)
+        return {"consecutive_failures": 0, "alerted": False}
+
+    failures = int(s7_state.get("consecutive_failures", 0)) + 1
+    new_state = dict(s7_state, consecutive_failures=failures)
+    new_state.setdefault("down_since", time.time())
+    log.warning("s7 probe failed (%s) — %d consecutive", detail, failures)
+    if failures >= S7_FAIL_THRESHOLD and not s7_state.get("alerted"):
+        msg = (
+            f"<@{MARK_DISCORD_USER_ID}> 🟠 **The S7 camera has gone quiet** "
+            f"(no answer for ~{S7_FAIL_THRESHOLD * 5} minutes; other outdoor cameras are "
+            f"checked separately).\n"
+            f"Most likely cause: its battery ran flat because the charger isn't feeding it. "
+            f"Check the charger is plugged in and the phone shows it charging. "
+            f"If it's on, charging and on Wi-Fi, restart the phone."
+        )
+        if post_discord(msg, webhook, username="farm-s7"):
+            new_state["alerted"] = True
+        else:
+            log.error("s7 alert could not be delivered; will retry next tick")
+    return new_state
+
+
 def main() -> int:
     webhook = load_webhook()
     state = load_state()
+    # S7 first, in its own sub-state, so neither check can mask the other.
+    try:
+        s7_state = check_s7(webhook, state.get("s7", {}))
+    except Exception:
+        log.exception("s7 check failed")
+        s7_state = state.get("s7", {})
     alive, detail = pi_is_alive()
 
     if alive:
@@ -400,7 +466,7 @@ def main() -> int:
             )
         if state.get("consecutive_failures"):
             log.info("Pi recovered after %d failed probe(s)", state["consecutive_failures"])
-        save_state({"consecutive_failures": 0, "alerted": False})
+        save_state({"consecutive_failures": 0, "alerted": False, "s7": s7_state})
         log.info("Pi alive — %s", detail)
         return 0
 
@@ -420,6 +486,7 @@ def main() -> int:
             # retries rather than swallowing the outage entirely.
             log.error("outage alert could not be delivered; will retry next tick")
 
+    state["s7"] = s7_state
     save_state(state)
     return 1
 
