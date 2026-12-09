@@ -8,7 +8,7 @@ All notable changes to Farm Guardian are documented here. Follows [Semantic Vers
 
 **Why:** the S7 sat dark for ~3 days (from 05-Dec) and again on 09-Dec 14:26–16:08 with nothing alerting. Over ADB on 09-Dec its own battery history showed `plug=none` from 06:41: no charger was feeding it, it drained 100% to 0, died and restarted repeatedly. Wi-Fi was never the cause: `wifi_sleep_policy` is already 2 (never) and IP Webcam is already on the doze whitelist. The router also showed it associated on the private 2.4G SSID at .249 throughout.
 **What:** `tools/birdcatraz-watchdog/watchdog.py` gains `check_s7`, run every 5-minute tick independent of the Pi check. Alive = fresh archived frame OR port 8080 answers (same rule as the circuit verdict). After 3 misses (~15 min, `S7_FAIL_THRESHOLD`) it posts ONE Discord alert mentioning Mark ("check the charger is feeding it"), then ONE recovery notice. Latched in `state["s7"]` of the existing state file. Tested live and with a simulated dead address.
-**Still physical:** the real fix is power at Birdcatraz. The 3 A charger charged it fine indoors (1% to 71% in under 2 h).
+**Root cause (Boss, 09-Dec):** the USB wall brick got wet and corroded; the outlet was fine. Brick replaced. A wet brick is the first suspect for `plug=none` outdoors.
 
 ### v2.89.2 — S7 gem posts show the VLM ⭐ score beside the classifier emoji; scorer timeout 3 s -> 15 s (Claude Opus 5.5, Bubba) — 03-Dec-2026
 
