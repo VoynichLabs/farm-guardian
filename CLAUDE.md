@@ -122,6 +122,14 @@ rotating private address (`.181` on 29-Nov-2026; the old `.10` is a dead reserva
 target fails and looks exactly like client isolation. If the first line prints nothing, stop: the
 Mini is not on Wi-Fi and this test means nothing.
 
+**🔴 IT RECURRED 12-Dec-2026: the guest network was found SAVED ON THE PHONE AGAIN** (how it got
+re-added is unknown — likely someone joined it from the phone's screen). `s7-cam` went dark at 08:40
+EST; the router showed the phone at `.249` on 2.4 GHz with zero traffic and nothing on the LAN could
+reach it. After a phone restart it happened to pick Private and came back; the guest entry was then
+forgotten over ADB (Settings → Wi-Fi → MORE → Manage networks → Guest → Forget). **Check the saved list
+any time the phone has been handled:** `adb shell dumpsys wifi | grep -A3 'Configured networks'` must
+show only Private. (Claude Opus 5.5 Low)
+
 **✅ ROOT CAUSE FIXED 25-Aug-2026 (v2.71.6) — this should not recur.** The reason `.249` was ever
 held by a fragile static-IP-on-the-phone is that the router's reservation pointed at the
 **retired** handset's MAC. It now points at the live phone (`2C-0E-3D-09-77-A4`), the phone is on
@@ -129,14 +137,13 @@ held by a fragile static-IP-on-the-phone is that the router's reservation pointe
 Private unattended, took `.249` by reservation in ~5s, and IP Webcam auto-started. See
 [`docs/25-Aug-2026-router-dhcp-reservation-fix.md`](docs/25-Aug-2026-router-dhcp-reservation-fix.md).
 
-**⛔ ROUTER WORK: BUBBA OWNS THE FARM NETWORK (Boss, 29-Nov-2026; replaces the 25-Aug "ours, never
-wait on him" wording).** Bubba may change router settings. Two limits: **router sign-in needs the
-Boss** (he signs in himself; agents do not type the router password), and **a standing hold from the
-Boss wins over this rule** — right now the DGX Spark DHCP reservations are ON HOLD until he says go.
-Signing in is the one step the Boss does himself; never hand him any other router procedure to carry
-out. The reservation tool is `tools/router/dhcp_reservations.py`. **Agents never type or store the
-router password (removed from this public file 29-Nov-2026). The older `~/bubba-workspace/tools/router/`
-scripts carry a wrong password, and ten failed logins lock the router for two hours.**
+**⛔ ROUTER WORK: BUBBA OWNS THE FARM NETWORK, SIGN-IN INCLUDED (Boss, 12-Dec-2026; replaces the
+29-Nov wording).** Boss: *"The passwords, they're entirely your domain."* Agents sign in to the router
+themselves; never ask the Boss to do it and never hand him any router procedure. One limit: **a
+standing hold from the Boss wins** — the DGX Spark DHCP reservations are ON HOLD until he says go.
+The reservation tool is `tools/router/dhcp_reservations.py`. The password is still kept out of this
+public file. **The older `~/bubba-workspace/tools/router/` scripts carry a wrong password, and ten
+failed logins lock the router for two hours — do not guess.**
 
 **Historical fix (if it somehow recurs): FORGET the guest network so Private is the only saved
 SSID.** The static `.249` used to be stored **per saved network** on the Private entry, so it
@@ -960,7 +967,7 @@ The fast facts you cannot afford to be wrong about:
   ```
   If port 8554 isn't open anywhere on the /24, GWTC is off-network — **wait 3 minutes and re-probe before escalating** (the WiFi watchdog usually clears it autonomously; see the 3-minute-wait rule above).
 - **SSH into GWTC** (once you've found its IP): `ssh -o StrictHostKeyChecking=no markb@<ip>` — Bubba's `id_ed25519` is in `C:\ProgramData\ssh\administrators_authorized_keys` on the laptop.
-- **Router changes: Bubba owns the farm network (Boss, 29-Nov-2026)** and may change router settings, but router sign-in needs the Boss, and a standing Boss hold wins (the DGX Spark reservations are on hold). See the router-work rule near the top of this file. Terry Kath rule still applies: if you change something that kills connectivity to Bubba, you lose the ability to be told to undo it.
+- **Router changes: Bubba owns the farm network, sign-in included (Boss, 12-Dec-2026)**; a standing Boss hold wins (the DGX Spark reservations are on hold). See the router-work rule near the top of this file. Terry Kath rule still applies: if you change something that kills connectivity to Bubba, you lose the ability to be told to undo it.
 
 ## Multi-Machine Claude Orchestration — USE THIS WHEN A TASK NEEDS HANDS ON ANOTHER BOX
 
