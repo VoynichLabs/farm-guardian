@@ -1,5 +1,5 @@
-# Author: Claude Opus 5
-# Date: 25-August-2026
+# Author: Claude Opus 5, Claude Opus 5.5 Low
+# Date: 25-August-2026 (updated 18-December-2026)
 # PURPOSE: Alerts when ANY Guardian camera stops producing frames. Fills the gap exposed by
 #          the 25-Aug-2026 s7-cam guest-Wi-Fi incident, where a camera was dark for 16.5
 #          hours and nothing told anyone: com.farmguardian.birdcatraz-watchdog watches
@@ -26,6 +26,10 @@
 #          camera that flaps (macbook-air-facetime) or is unplugged (usb-webcam-1080p) re-fired the
 #          alert every ~10 min because the dead SET changed between ticks. Ignored cameras count as
 #          neither live nor dead. Remove a name from the file to resume alerting on it.
+# 18-Dec-2026 (Claude Opus 5.5 Low): per-camera streaks. Each camera is reported once after
+#          FAIL_THRESHOLD dead ticks and once more when back for FAIL_THRESHOLD ticks. Before
+#          this, one long-dead camera latched the global outage and every brief blip of any
+#          other camera (shrink OR grow of the dead set) posted again: Boss got spammed.
 # SRP/DRY check: Pass — reuses Guardian's liveness verdict rather than recomputing it, and
 #          mirrors birdcatraz-watchdog's proven state/alert/recovery structure. Verified no
 #          existing tool watches per-camera staleness: birdcatraz-watchdog probes farm-pi5
@@ -182,12 +186,17 @@ def post_discord(content: str, webhook: str, *, username: str = "farm-cameras") 
 
 
 def load_state() -> dict:
+    """Per-camera streak state. Older flat state files (one global counter) are discarded:
+    they cannot be mapped onto per-camera streaks, and starting fresh costs at most one
+    re-alert for a camera that is still down."""
     if STATE_PATH.exists():
         try:
-            return json.loads(STATE_PATH.read_text())
+            data = json.loads(STATE_PATH.read_text())
+            if isinstance(data.get("cameras"), dict):
+                return data
         except (OSError, ValueError) as exc:
             log.warning("state load failed (%s); starting fresh", exc)
-    return {"consecutive_failures": 0, "alerted": False, "alerted_cameras": []}
+    return {"cameras": {}, "guardian": {"dead_streak": 0, "live_streak": 0, "alerted": False}}
 
 
 def save_state(state: dict) -> None:
@@ -197,28 +206,38 @@ def save_state(state: dict) -> None:
         log.error("could not write state to %s: %s", STATE_PATH, exc)
 
 
-def build_message(reachable: bool, dead: list[str], live: list[str]) -> str:
-    """Compose the outage alert. Mentions Boss only when the farm has lost all eyes."""
-    if not reachable:
+def build_down_message(newly_down: list[str], still_down: list[str], live: list[str]) -> str:
+    """One alert naming only the cameras that just crossed the threshold.
+
+    Mentions Boss only when the farm has lost all eyes (nothing live at all)."""
+    listed = ", ".join(f"`{c}`" for c in newly_down)
+    if not live:
+        everyone = ", ".join(f"`{c}`" for c in sorted(set(newly_down) | set(still_down)))
         return (
-            f"<@{MARK_DISCORD_USER_ID}> **Guardian is not responding.**\n"
-            f"Nothing is being recorded from any camera. The service on the Mac Mini is "
-            f"down or wedged — `launchctl kickstart -k gui/$(id -u)/com.farmguardian.guardian`."
+            f"<@{MARK_DISCORD_USER_ID}> **Every camera is down.**\n"
+            f"No frames from any of: {everyone}.\n"
+            f"Guardian itself is up. Check whether the Mac Mini can still reach the farm "
+            f"network before blaming power or the cameras."
         )
-    if live:
-        listed = ", ".join(f"`{c}`" for c in dead)
-        return (
-            f"**Camera down: {listed}**\n"
-            f"No frames for several minutes. Still live: {', '.join(f'`{c}`' for c in live)}.\n"
-            f"If it is `s7-cam`, check which Wi-Fi the phone is on before anything else — "
-            f"the guest SSID looks fine from the phone but is invisible to Guardian "
-            f"(see CLAUDE.md)."
-        )
-    return (
-        f"<@{MARK_DISCORD_USER_ID}> **Every camera is down.**\n"
-        f"No frames from any of: {', '.join(f'`{c}`' for c in dead)}.\n"
-        f"Guardian itself is up, so this is a network or power fault, not the service."
+    msg = (
+        f"**Camera down: {listed}**\n"
+        f"No frames for {FAIL_THRESHOLD * 5}+ minutes. Still live: {', '.join(f'`{c}`' for c in live)}."
     )
+    if still_down:
+        msg += f"\nAlready reported down: {', '.join(f'`{c}`' for c in still_down)}."
+    return msg
+
+
+def _bump(entry: dict, is_dead: bool) -> dict:
+    """Advance one camera's streak counters for this tick."""
+    entry = dict(entry or {"dead_streak": 0, "live_streak": 0, "alerted": False})
+    if is_dead:
+        entry["dead_streak"] = int(entry.get("dead_streak", 0)) + 1
+        entry["live_streak"] = 0
+    else:
+        entry["live_streak"] = int(entry.get("live_streak", 0)) + 1
+        entry["dead_streak"] = 0
+    return entry
 
 
 def main() -> int:
@@ -235,36 +254,69 @@ def main() -> int:
     state = load_state()
     reachable, live, dead = fetch_camera_state()
 
-    healthy = reachable and not dead
-    if healthy:
-        if state.get("alerted"):
-            post_discord(
-                f"✅ Cameras recovered — all {len(live)} live again "
-                f"({', '.join(f'`{c}`' for c in live)}).",
-                webhook,
+    # Guardian itself: its own streak, its own single alert / recovery pair.
+    g = _bump(state.get("guardian"), not reachable)
+    if not reachable:
+        log.warning("Guardian unreachable (streak=%d)", g["dead_streak"])
+        if g["dead_streak"] >= FAIL_THRESHOLD and not g["alerted"]:
+            msg = (
+                f"<@{MARK_DISCORD_USER_ID}> **Guardian is not responding.**\n"
+                f"Nothing is being recorded from any camera. The service on the Mac Mini is "
+                f"down or wedged."
             )
-        save_state({"consecutive_failures": 0, "alerted": False, "alerted_cameras": []})
-        log.info("all cameras live: %s", ", ".join(live))
+            if post_discord(msg, webhook):
+                g["alerted"] = True
+        # Without Guardian we know nothing about individual cameras: leave their streaks alone.
+        state["guardian"] = g
+        save_state(state)
         return 0
+    if g.get("alerted") and g["live_streak"] >= 1:
+        post_discord("✅ Guardian is responding again.", webhook)
+        g["alerted"] = False
+    state["guardian"] = g
 
-    failures = int(state.get("consecutive_failures", 0)) + 1
-    # Escalate if the outage GREW (another camera dropped) — one extra alert, not a stream.
-    grew = state.get("alerted") and sorted(state.get("alerted_cameras", [])) != dead
-    already = state.get("alerted") and not grew
+    # Per-camera streaks (v2.89.5). The old version kept ONE global counter and re-posted
+    # whenever the SET of dead cameras changed in either direction, so one camera that stayed
+    # down for days (jieli-dashcam, Dec-2026) turned every single-tick blip of any other camera
+    # into a fresh Discord post. Now a camera is reported once, only after FAIL_THRESHOLD
+    # consecutive dead ticks, and its recovery only after FAIL_THRESHOLD live ticks.
+    cams = state.get("cameras", {})
+    seen = set(live) | set(dead)
+    for name in list(cams):
+        if name not in seen:  # removed or ignored: forget it silently
+            del cams[name]
+    for name in seen:
+        cams[name] = _bump(cams.get(name), name in dead)
 
-    log.warning(
-        "unhealthy (consecutive=%d): guardian_reachable=%s dead=%s live=%s",
-        failures, reachable, ",".join(dead) or "-", ",".join(live) or "-",
-    )
+    newly_down = sorted(n for n in dead if cams[n]["dead_streak"] >= FAIL_THRESHOLD and not cams[n]["alerted"])
+    recovered = sorted(n for n in live if cams[n]["alerted"] and cams[n]["live_streak"] >= FAIL_THRESHOLD)
+    still_down = sorted(n for n in dead if cams[n]["alerted"])
 
-    if failures >= FAIL_THRESHOLD and not already:
-        if post_discord(build_message(reachable, dead, live), webhook):
-            state["alerted"] = True
-            state["alerted_cameras"] = dead
-    state["consecutive_failures"] = failures
+    if dead:
+        log.warning(
+            "dead=%s live=%s streaks=%s",
+            ",".join(dead), ",".join(live) or "-",
+            ",".join(f"{n}:{cams[n]['dead_streak']}" for n in dead),
+        )
+    else:
+        log.info("all cameras live: %s", ", ".join(live))
+
+    if newly_down:
+        # "live" for the blackout test means cameras not confirmed down; a one-tick blip
+        # does not count as down, so a brief network flicker cannot fake an all-dark alert.
+        confirmed_live = [n for n in seen if cams[n]["dead_streak"] < FAIL_THRESHOLD]
+        if post_discord(build_down_message(newly_down, still_down, sorted(confirmed_live)), webhook):
+            for n in newly_down:
+                cams[n]["alerted"] = True
+
+    if recovered:
+        if post_discord(f"✅ Back up: {', '.join(f'`{c}`' for c in recovered)}.", webhook):
+            for n in recovered:
+                cams[n]["alerted"] = False
+
+    state["cameras"] = cams
     save_state(state)
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

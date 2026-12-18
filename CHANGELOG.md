@@ -2,6 +2,31 @@
 
 All notable changes to Farm Guardian are documented here. Follows [Semantic Versioning](https://semver.org/).
 
+## [2.89.5] - 2026-12-18 — camera watchdog: one alert per camera, not one per blip (Claude Opus 5.5 Low)
+
+**What:** `tools/camera-staleness-watchdog/watchdog.py` now keeps a streak per camera. A camera is
+reported once after 2 dead ticks (~10 min) and once more when it has been back for 2 ticks.
+Guardian-unreachable has its own single alert/recovery pair.
+
+**Why:** Boss was spammed with "camera down" posts for cameras that were up. Two causes, both measured
+18-Dec-2026:
+- The old code kept one global counter and re-posted whenever the set of dead cameras changed in
+  EITHER direction. `jieli-dashcam` has been genuinely absent since ~15-Dec (the Pi reports
+  `device_present:false` on its USB path: it needs a physical replug), so the global outage never
+  cleared and every one-tick blip of any other camera posted again (5 posts in 35 minutes).
+- The blips themselves are the Mac Mini's Wi-Fi, not the cameras: the Mini lost 33-65% of pings to
+  its own router while the wired Pi at Birdcatraz reached `s7-cam` and `duo2` 3/3 with zero loss.
+  The S7 was up the whole time. Not a breaker trip (Pi uptime 2 days, `duo2` archiving).
+
+**How verified:** replayed today's exact dead-camera sequence through the new code with posting
+stubbed: 1 post for the dashcam, 1 down + 1 back-up for a real 3-tick S7 drop, nothing for single-tick
+blips. Live `--dry-run` against Guardian clean. State file carried over with dashcam and S7 marked
+already-reported so the cutover posted nothing new.
+
+**Open:** the Mini's Wi-Fi loss (signal -56 to -60 dBm on 5 GHz, so not signal). The Mini is back on
+192.168.0.10 with its hardware MAC since 10:09 today; the Pi sees that address on the right MAC, so no
+address clash. A router sign-in by the reservation tool failed once (not retried: lockout risk).
+
 ## [Unreleased] - 2026-08-01
 
 ### v2.89.4 — Birdcatraz watchdog now alerts when the S7 phone goes quiet (Claude Opus 5.5 Low, Bubba) — 09-Dec-2026

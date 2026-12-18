@@ -48,6 +48,15 @@ ssh markb@192.168.0.17 'uptime -s'; sysctl -n kern.boottime
 the LAN — tell Boss the Birdcatraz breaker needs flipping. Do NOT confuse it with the Reolink
 power-adapter trap below: that one is a *single* camera absent from the network.
 
+## "Camera down" alerts for cameras that are up — CHECK THE MINI'S OWN WI-FI FIRST (18-Dec-2026)
+
+**Before believing a camera-down post, test from the wired Pi at Birdcatraz, not from the Mini.**
+On 18-Dec-2026 the Mini (on Wi-Fi) was losing a third of its pings to the router, so Guardian kept
+losing `s7-cam`, `duo2` and the Pi while the Pi reached all of them with zero loss. One-line test:
+`ssh markb@192.168.0.17 '(exec 3<>/dev/tcp/192.168.0.249/8080) && echo s7 up'` plus
+`ping -c 40 -i 0.5 192.168.0.1` on the Mini. The camera watchdog now posts once per camera, not per
+blip (v2.89.5); if spam returns, that fix regressed.
+
 ## `s7-cam` KEEPS DROPPING AND COMING BACK — READ THE UPTIME SEGMENTS, IT IS THE BATTERY
 
 **COLLAPSING uptime is a dying battery, and it is the ONLY thing that produces that shape.**
