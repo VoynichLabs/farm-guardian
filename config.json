@@ -215,7 +215,7 @@
     "enabled": true,
     "confidence_upper": 0.85,
     "lm_studio_base": "http://localhost:1234",
-    "model": "qwen/qwen3-vl-4b",
+    "model": "google/gemma-4-e2b",
     "timeout_seconds": 10,
     "unverified_cooldown_seconds": 900,
     "health_notice_cooldown_seconds": 21600
