@@ -26,13 +26,13 @@ symlink at the NAS changes no database rows and no code. Retention sweeps and th
    `/mnt/farm` (wired). Writing small files over NFS from the Mini's Wi-Fi measured ~1 MB/s vs 42 MB/s bulk, so
    the Mini never writes photos over NFS itself. Verify every relative path and size (Mini list vs Jethro
    list), then repoint `data/archive/<month>` at `~/farm-nas/...`.
-3. Two copies always (the NAS has one disk): months with a verified backup in
-   `Team 4TB/backups/farm-guardian/samsung-farm-data/archive` drop the old copy; others move the old copy there.
+3. ~~Two copies always~~ Superseded 18-Dec-2026 (Boss: the NAS is the backup): the old copy is deleted once the
+   NAS copy is verified; the second copies on Team 4TB were cleared (CHANGELOG v2.89.6).
 4. `com.farmguardian.archive-to-nas` (2nd of each month, 04:40) moves the previous month.
 5. April tested first: 4,155 files verified, link swapped, a strong photo served 200 through the images API.
 6. Docs: CLAUDE.md storage note, HARDWARE_INVENTORY.md, CHANGELOG.
 
 ## Risks
-- Single drive, no mirror: covered by keeping a second copy of every moved month on Team 4TB (step 3).
+- Single drive, no mirror: accepted by the Boss on 18-Dec-2026; the NAS is the backup (step 3).
 - NAS offline → old photos 404 on the site; capture and the current month are unaffected.
 - Path depends on Jethro being up with `/mnt/farm` mounted and ssh as `son` working; the job stops if not.

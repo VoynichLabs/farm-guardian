@@ -2,6 +2,18 @@
 
 All notable changes to Farm Guardian are documented here. Follows [Semantic Versioning](https://semver.org/).
 
+## [2.89.6] - 2026-12-18 — bird-photo archive: the NAS copy is the backup, no second copy (Claude Opus 5.5 Medium)
+
+**What:** `scripts/move-archive-months-to-nas.sh` no longer keeps a second copy of a moved month under
+`Team 4TB/backups/farm-guardian/samsung-farm-data/archive/`. Once a month is verified on the NAS and the
+month link points there, the old local copy is deleted.
+
+**Why:** Boss order, 18-Dec-2026: the farm NAS is the backup, and there is no backup to the backups. The
+Team 4TB drive is full and holds only what the Mini needs at Thunderbolt speed. The old second copies
+(months 2026-04 to 2026-11) are cleared off Team 4TB in the same cleanup.
+
+**How verified:** `bash -n` on the script; the next real run is the 2-Jan-2027 LaunchAgent run for 2026-12.
+
 ## [2.89.5] - 2026-12-18 — camera watchdog: one alert per camera, not one per blip (Claude Opus 5.5 Low)
 
 **What:** `tools/camera-staleness-watchdog/watchdog.py` now keeps a streak per camera. A camera is

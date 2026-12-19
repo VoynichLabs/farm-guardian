@@ -420,8 +420,8 @@ S7 capture with "Too many open files". Detail: `docs/plans/29-Nov-2026-s7-rollin
 
 **`data/archive/<YYYY-MM>` for finished months points at the UGREEN NAS** (`192.168.0.66`, share
 `/volume1/farm`, autofs-mounted on the Mini at `~/farm-nas`; Guardian's folder is `farm-guardian/archive`).
-The current month stays on Team 4TB. The NAS is ONE disk with no mirror, so every moved month also keeps a
-verified copy in `Team 4TB/backups/farm-guardian/samsung-farm-data/archive/<YYYY-MM>`; do not delete those.
+The current month stays on Team 4TB. The NAS copy IS the backup (Boss, 18-Dec-2026): no second copy of a moved
+month is kept anywhere; the old Team 4TB copies under `backups/farm-guardian` were cleared that day (v2.89.6).
 **Never copy photos to the NAS over the Mini's own mount** (Wi-Fi, ~1 MB/s for small files): use
 `scripts/move-archive-months-to-nas.sh`, which streams through Jethro's wired mount and checks every path and
 size before swapping a month. `com.farmguardian.archive-to-nas` does last month on the 2nd at 04:40. The NAS
