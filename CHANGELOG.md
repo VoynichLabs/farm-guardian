@@ -2,6 +2,26 @@
 
 All notable changes to Farm Guardian are documented here. Follows [Semantic Versioning](https://semver.org/).
 
+## [2.89.7] - 2026-12-19 — Instagram reels survive a missing photo and a network blip (Claude Opus 5.5 Low)
+
+**What:** `tools/pipeline/reel_stitcher.py` drops frames whose row or file is gone (new
+`_drop_missing_frames`, used by both the crossfade and the dense time-lapse paths; holds are filtered in
+step) instead of failing the whole reel. `tools/pipeline/ig_poster.py::_graph_request` retries, after 5,
+20 and 60 seconds, Graph calls that failed before reaching Meta (name lookup failure, refused,
+unreachable); GETs also retry timeouts. A POST that timed out after sending is never retried, because it
+may have published (the 29-Oct double post).
+
+**Why:** Boss, 19-Dec-2026: Instagram posting "down". Audit of every lane: all Instagram jobs run on the
+Mac Mini only (Jethro and Cletus have none) and nearly all posted on schedule. Two daily time-lapses were
+lost this week: duo2 on 16-Dec (one raw frame pruned between selection and stitch killed the reel) and
+house-yard on 17-Dec (the finished reel was lost to one failed name lookup on the Mini's flaky Wi-Fi). Both
+days' raw frames are now pruned, so they cannot be rebuilt. The daily carousel has skipped all week by
+design: it needs Boss's Discord reactions, and only 1 of the last ~20 farm photo posts got one.
+
+**How verified:** missing and pruned ids dropped with their holds; two small reels built with a missing id
+in the list; a simulated name-lookup failure retried and succeeded; a simulated POST timeout raised after
+one attempt.
+
 ## [2.89.6] - 2026-12-18 — bird-photo archive: the NAS copy is the backup, no second copy (Claude Opus 5.5 Medium)
 
 **What:** `scripts/move-archive-months-to-nas.sh` no longer keeps a second copy of a moved month under

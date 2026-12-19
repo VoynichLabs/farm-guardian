@@ -1,4 +1,4 @@
-# Author: Claude Opus 4.7 (1M context) / updated Claude Sonnet 4.6 01-May-2026; Claude Sonnet 4.6 09-May-2026 — landscape mode for time-lapse camera lanes; Claude Opus 5 28-Jul-2026 — optional per-frame durations + duration guard; Claude Opus 5 09-Aug-2026 — stitch_frames_to_timelapse (dense fixed-fps path), v2.69.0; Claude Opus 5.5 Medium 29-Oct-2026 — xfade ffmpeg timeout scales with frame count (v2.79.0)
+# Author: Claude Opus 4.7 (1M context); Claude Opus 5.5 Low 19-Dec-2026 — frames missing from disk are dropped, not fatal (v2.89.7) / updated Claude Sonnet 4.6 01-May-2026; Claude Sonnet 4.6 09-May-2026 — landscape mode for time-lapse camera lanes; Claude Opus 5 28-Jul-2026 — optional per-frame durations + duration guard; Claude Opus 5 09-Aug-2026 — stitch_frames_to_timelapse (dense fixed-fps path), v2.69.0; Claude Opus 5.5 Medium 29-Oct-2026 — xfade ffmpeg timeout scales with frame count (v2.79.0)
 # Date: 20-April-2026; 28-Jul-2026 — per_frame_seconds (variable hold per frame); 09-Aug-2026 — dense time-lapse path
 # PURPOSE: Stitch N Guardian gem JPEGs into an MP4 suitable for
 #          posting to Instagram as a Reel.
@@ -354,6 +354,12 @@ def stitch_gems_to_reel(
       gems, cv2 decode, ffmpeg exit). The caller (post_reel_to_ig or
       the CLI) catches and bubbles up.
     """
+    # 19-Dec-2026: one photo missing from disk used to abort the whole reel
+    # (duo2's 16-Dec reel died on a single pruned raw frame). Drop missing
+    # frames, with their holds, and stitch the rest.
+    gem_ids, per_frame_seconds, jpeg_sources = _drop_missing_frames(
+        gem_ids, db_path, per_frame_seconds,
+    )
     n = len(gem_ids)
     if not (_MIN_FRAMES <= n <= _MAX_FRAMES):
         raise ReelStitcherError(
@@ -415,17 +421,7 @@ def stitch_gems_to_reel(
                 f"drop them, because only the caller knows which frames matter."
             )
 
-    # Resolve gem ids -> on-disk JPEGs (preserving caller-specified order).
-    jpeg_sources: list[Path] = []
-    with closing(sqlite3.connect(str(db_path))) as _db, _db as conn:
-        conn.row_factory = sqlite3.Row
-        for gid in gem_ids:
-            row = conn.execute(
-                "SELECT id, image_path FROM image_archive WHERE id = ?", (gid,),
-            ).fetchone()
-            if not row:
-                raise ReelStitcherError(f"gem_id {gid} not in image_archive")
-            jpeg_sources.append(resolve_gem_image_path(dict(row), db_path))
+    # jpeg_sources was resolved by _drop_missing_frames above (caller order kept).
 
     work_dir = Path(tempfile.mkdtemp(prefix="reel-stitch-"))
     try:
@@ -546,24 +542,44 @@ def stitch_gems_to_reel(
     return output_path
 
 
-def _resolve_gem_jpegs(gem_ids: list[int], db_path: Path) -> list[Path]:
-    """gem_ids -> on-disk JPEG paths, preserving caller order.
+def _drop_missing_frames(
+    gem_ids: list[int],
+    db_path: Path,
+    per_frame_seconds: Optional[list[float]] = None,
+) -> tuple[list[int], Optional[list[float]], list[Path]]:
+    """Resolve gem ids to JPEGs, dropping any whose file is gone.
 
-    Extracted 09-Aug-2026 so stitch_gems_to_reel (xfade path) and
-    stitch_frames_to_timelapse (dense path) share one lookup instead of
-    duplicating the SELECT + resolve_gem_image_path pairing.
+    Returns (kept_ids, kept_holds, jpeg_paths), all in caller order, with
+    holds filtered in step so they stay one-to-one with the ids. A frame
+    is dropped (with a warning) when its row is missing or no file exists
+    at its path or the gems/ fallback. The count checks that follow in the
+    callers still refuse a reel left with too few frames.
     """
-    jpeg_sources: list[Path] = []
+    kept_ids: list[int] = []
+    kept_holds: Optional[list[float]] = [] if per_frame_seconds is not None else None
+    sources: list[Path] = []
     with closing(sqlite3.connect(str(db_path))) as _db, _db as conn:
         conn.row_factory = sqlite3.Row
-        for gid in gem_ids:
+        for i, gid in enumerate(gem_ids):
             row = conn.execute(
                 "SELECT id, image_path FROM image_archive WHERE id = ?", (gid,),
             ).fetchone()
             if not row:
-                raise ReelStitcherError(f"gem_id {gid} not in image_archive")
-            jpeg_sources.append(resolve_gem_image_path(dict(row), db_path))
-    return jpeg_sources
+                log.warning("stitch: gem_id %s not in image_archive; dropping frame", gid)
+                continue
+            try:
+                path = resolve_gem_image_path(dict(row), db_path)
+            except FileNotFoundError as exc:
+                log.warning("stitch: %s; dropping frame", exc)
+                continue
+            kept_ids.append(gid)
+            sources.append(path)
+            if kept_holds is not None and i < len(per_frame_seconds):
+                kept_holds.append(per_frame_seconds[i])
+    dropped = len(gem_ids) - len(kept_ids)
+    if dropped:
+        log.warning("stitch: dropped %d of %d frames missing from disk", dropped, len(gem_ids))
+    return kept_ids, kept_holds, sources
 
 
 def stitch_frames_to_timelapse(
@@ -604,6 +620,8 @@ def stitch_frames_to_timelapse(
     Raises ReelStitcherError on any failure — same contract as the xfade
     path, so post_reel_to_ig's existing handler covers both.
     """
+    # 19-Dec-2026: skip frames missing from disk instead of failing the reel.
+    gem_ids, _, jpeg_sources = _drop_missing_frames(gem_ids, db_path)
     n = len(gem_ids)
     if n < _MIN_FRAMES:
         raise ReelStitcherError(
@@ -626,7 +644,7 @@ def stitch_frames_to_timelapse(
             f"{_MAX_REEL_SECONDS}s budget (Instagram's Reel limit is 90s)."
         )
 
-    jpeg_sources = _resolve_gem_jpegs(gem_ids, db_path)
+    # jpeg_sources was resolved by _drop_missing_frames above.
 
     work_dir = Path(tempfile.mkdtemp(prefix="reel-timelapse-"))
     try:

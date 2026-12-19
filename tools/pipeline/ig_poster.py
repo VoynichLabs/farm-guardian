@@ -1,4 +1,4 @@
-# Author: Claude Opus 4.7 (1M context); Claude Fable 5 (16-Jul-2026 — scene-mapped photo subdir + Birdcatraz scene/hashtag buckets, v2.46.0; build_caption's default sign_off now rotates day-of-year instead of one hardcoded literal, D11, v2.48.0); Claude Opus 5 (01-Aug-2026 — reel lane off git onto tunnel-hosted assets + TTL sweep); Claude Opus 5.5 Medium (29-Oct-2026 — asset sweep guards its directory listing so a housekeeping error cannot fail a reel that already published, v2.79.0); Claude Opus 5.5 Medium (30-Nov-2026 — _prepare_story_image pads left/right for sources taller than 9:16 instead of crashing, v2.83.0)
+# Author: Claude Opus 4.7 (1M context); Claude Fable 5 (16-Jul-2026 — scene-mapped photo subdir + Birdcatraz scene/hashtag buckets, v2.46.0; build_caption's default sign_off now rotates day-of-year instead of one hardcoded literal, D11, v2.48.0); Claude Opus 5 (01-Aug-2026 — reel lane off git onto tunnel-hosted assets + TTL sweep); Claude Opus 5.5 Medium (29-Oct-2026 — asset sweep guards its directory listing so a housekeeping error cannot fail a reel that already published, v2.79.0); Claude Opus 5.5 Medium (30-Nov-2026 — _prepare_story_image pads left/right for sources taller than 9:16 instead of crashing, v2.83.0); Claude Opus 5.5 Low (19-Dec-2026 — Graph calls retry network failures that never reached Meta, v2.89.7)
 # Date: 20-April-2026 (Phase 4 core + Phase 6 predicate/hashtags 20-Apr-2026; Phase 2 stories 20-Apr-2026; FB crosspost hooks 20-Apr-2026; Birdcatraz scene routing 16-Jul-2026; sign-off rotation 16-Jul-2026; reel asset hosting 01-Aug-2026)
 #
 #          01-Aug-2026 — REELS NO LONGER TOUCH GIT. post_reel_to_ig used to
@@ -60,10 +60,12 @@ import json
 import logging
 import os
 import shutil
+import socket
 import sqlite3
 from contextlib import closing
 import subprocess
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -227,10 +229,38 @@ def _graph_request(
     else:
         raise ValueError(f"Unsupported method: {method}")
 
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        payload = resp.read().decode("utf-8")
+    # 19-Dec-2026: the 17-Dec house-yard reel was built and then lost to one
+    # failed name lookup on the Mini's flaky Wi-Fi. Retry failures where the
+    # request never reached Meta (name lookup, refused, unreachable), which
+    # cannot double-post. GETs also retry timeouts. A POST that timed out
+    # after sending is NOT retried: it may have published (29-Oct double post).
+    delays = (5, 20, 60)
+    for attempt in range(len(delays) + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                payload = resp.read().decode("utf-8")
+            return json.loads(payload)
+        except urllib.error.HTTPError:
+            raise  # Meta answered; retrying will not change its mind
+        except (urllib.error.URLError, OSError) as exc:
+            if attempt == len(delays) or not _never_reached_server(exc, method):
+                raise
+            log.warning(
+                "graph %s %s: network error (%s); retry %d/%d in %ds",
+                method, path, exc, attempt + 1, len(delays), delays[attempt],
+            )
+            time.sleep(delays[attempt])
+    raise AssertionError("unreachable")
 
-    return json.loads(payload)
+
+def _never_reached_server(exc: BaseException, method: str) -> bool:
+    """True when a failed Graph call is safe to resend."""
+    reason = getattr(exc, "reason", exc)
+    if isinstance(reason, (socket.gaierror, ConnectionRefusedError)):
+        return True
+    if isinstance(reason, OSError) and reason.errno in (50, 51, 65):  # net down/unreachable, no route
+        return True
+    return method == "GET" and isinstance(reason, (TimeoutError, socket.timeout, ConnectionError))
 
 
 def _create_container(
