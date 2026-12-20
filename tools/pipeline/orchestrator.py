@@ -1,5 +1,5 @@
 # Author: Claude Opus 4.7 (1M context); Claude Sonnet 4.6 (edits 27-April-2026 — vlm_bypass mode: run_raw_cycle, dedicated raw threads, raw retention sweep, v2.37.13; 28-April-2026 — sharpness gate wired in, v2.37.14; 04-May-2026 — Birds preset as prompt/schema source, v2.40.0); GPT-5.5 Codex (edits 08-May-2026 — static floor-pecking score calibration); Claude Opus 4.8 (1M context) (edits 03-June-2026 — VLM input downscale via _downscale_for_vlm + vlm_input_long_edge_px config, to cut per-frame latency, v2.40.17); Claude Opus 4.8 (Bubba sub-agent) (edits 14-June-2026 — golden-window raw capture: per-iteration thick/sparse cadence for usb-cam/dominator-cam via offpeak_cycle_seconds + timelapse_golden_windows); Claude Sonnet 4.6 (edits 27-June-2026 — run_raw_cycle quality gates + laplacian storage, v2.44.1); Claude Fable 5 (edits 02-July-2026 — Discord caption trim via gem_poster.trim_caption, v2.44.5); Claude Opus 4.8 (Bubba) (edits 12-July-2026 — _compute_overall_score 0-100 weighted-component scoring, floor-pecking cap + caption rescaled, v2.45.0; 13-July-2026 — dominance recalibrated (full at ~50% coverage) so real gems clear the 80 gate + BIRD SELFIE ping 95->90, v2.45.1); Claude Fable 5 (edits 16-July-2026 — IG-hook hashtag rotation fed from posted-caption ledger, v2.47.0); Claude Sonnet 5 Extra (edits 03-Aug-2026 — keyframe-promotion hook in run_raw_cycle for the permanent weekly/monthly time-lapse archive, v2.60.0); Claude Opus 5 (edits 09-Aug-2026 — keyframe capture switched from 3 fixed daily slots to a daylight-gated interval via _keyframe_interval_due, v2.69.0; edits 10-Sep-2026 — store the VLM model that actually answered, v2.72.0; edits 22-Sep-2026 — VLM pause keeps archiving VLM cameras as throttled raw frames via _archive_while_paused, v2.74.1); Claude Opus 5.5 (edits 02-Oct-2026 — local pixel focus check overrides the VLM's image_quality and caps the score via _apply_focus_verdict/_cap_score_for_focus, v2.75.0; the fill axis reads the detector's measured bird coverage instead of the VLM's claim when one is available, v2.75.1)
-# Date: 17-April-2026 (last touched 02-Dec-2026 — Claude Opus 5.5 (Bubba): s7-cam gem caption shows the combined classifier emoji from the localhost scorer instead of "⭐ N/100", falls back to ⭐ on any scorer failure, v2.89.0; 29-Nov-2026 — Claude Opus 5.5: s7-cam rolling-buffer capture via frame_buffer.ContinuousCapture, the judge picks from every frame since the last judgment; SQLite connections closed explicitly, v2.81.0; buffer picker prefers frames the focus check passes, v2.81.1; rolling_buffer.phone_settings passed to the capture thread, v2.82.0)
+# Date: 17-April-2026 (last touched 20-Dec-2026 — Claude Opus 5.5 Medium: run_cycle split into _prepare_vlm_job (capture side) and _score_and_publish (VLM side); cameras with `vlm_parallel_lane` (s7-cam) run _run_vlm_lane_thread, one capture thread feeding a worker pool that keeps up to N frames scoring at once, N from vlm_in_flight_target (loaded model's slots minus vlm_reserve_slots), v2.91.0; 02-Dec-2026 — Claude Opus 5.5 (Bubba): s7-cam gem caption shows the combined classifier emoji from the localhost scorer instead of "⭐ N/100", falls back to ⭐ on any scorer failure, v2.89.0; 29-Nov-2026 — Claude Opus 5.5: s7-cam rolling-buffer capture via frame_buffer.ContinuousCapture, the judge picks from every frame since the last judgment; SQLite connections closed explicitly, v2.81.0; buffer picker prefers frames the focus check passes, v2.81.1; rolling_buffer.phone_settings passed to the capture thread, v2.82.0)
 # PURPOSE: Main entry point for the multi-cam image pipeline. Schedules per-
 #          camera capture cycles at their configured cadences, runs each
 #          frame through a four-stage pre-VLM filter (trivial std-dev gate,
@@ -80,7 +80,8 @@ import sqlite3
 import sys
 import threading
 import time
-from contextlib import closing
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -98,7 +99,7 @@ if __package__ in (None, ""):
     from tools.pipeline.presence import shared_detector
     from tools.pipeline.frame_selector import Candidate, select_best, subject_laplacian
     from tools.pipeline.focus_check import judge_for as focus_judge_for
-    from tools.pipeline.vlm_enricher import enrich, ensure_model_loaded, ModelNotLoaded, EnricherError, ValidationFailed
+    from tools.pipeline.vlm_enricher import enrich, ensure_model_loaded, loaded_parallel_slots, set_max_in_flight, ModelNotLoaded, EnricherError, ValidationFailed
     from tools.pipeline.store import ensure_schema, store, store_raw, store_keyframe
     from tools.pipeline.retention import sweep as retention_sweep, sweep_raw as retention_sweep_raw
     from tools.pipeline.golden_windows import camera_uses_golden_windows, camera_golden_cfg, is_dt_in_golden_windows, is_daylight
@@ -127,7 +128,7 @@ else:
     from .presence import shared_detector
     from .frame_selector import Candidate, select_best, subject_laplacian
     from .focus_check import judge_for as focus_judge_for
-    from .vlm_enricher import enrich, ensure_model_loaded, ModelNotLoaded, EnricherError, ValidationFailed
+    from .vlm_enricher import enrich, ensure_model_loaded, loaded_parallel_slots, set_max_in_flight, ModelNotLoaded, EnricherError, ValidationFailed
     from .store import ensure_schema, store, store_raw, store_keyframe
     from .retention import sweep as retention_sweep, sweep_raw as retention_sweep_raw
     from .golden_windows import camera_uses_golden_windows, camera_golden_cfg, is_dt_in_golden_windows, is_daylight
@@ -1156,6 +1157,32 @@ def run_cycle(camera_name: str, camera_cfg: dict, cfg: dict, schema: dict,
     Returns a summary dict. Never raises — failures are returned as
     {status: 'error', reason: '...'}.
 
+    v2.91.0: the two halves live in _prepare_vlm_job (capture side) and
+    _score_and_publish (VLM side) so the s7-cam lane can overlap them; this
+    function runs them back to back, exactly as before, for run_once and any
+    camera without `vlm_parallel_lane`.
+    """
+    result, job = _prepare_vlm_job(camera_name, camera_cfg, cfg, db_path,
+                                   archive_root, motion_gate=motion_gate)
+    if job is None:
+        return result
+    return _score_and_publish(job, camera_name, camera_cfg, cfg, schema,
+                              prompt_template, db_path)
+
+
+def _prepare_vlm_job(camera_name: str, camera_cfg: dict, cfg: dict,
+                     db_path: Path, archive_root: Path,
+                     motion_gate: MotionGate | None = None
+                     ) -> tuple[dict, dict | None]:
+    """Capture side of a VLM cycle: capture → gates → pause → focus verdict →
+    downscale. Returns (result, job). job is None when the cycle already ended
+    (gated, paused, capture error) and result says why; otherwise job carries
+    everything _score_and_publish needs. Never raises.
+
+    Everything stateful lives here — the YOLO detector, the focus judge's
+    learned static map, the burst/rolling-buffer cursor — so the s7-cam lane
+    runs this on ONE thread and only the VLM side goes wide.
+
     Gate order: trivial std-dev → exposure → motion (if opted in) → VLM.
     Any gate failure short-circuits with status='gated' — no VLM call,
     no archive row. The cheapest checks run first so rejections stay
@@ -1187,7 +1214,7 @@ def run_cycle(camera_name: str, camera_cfg: dict, cfg: dict, schema: dict,
         hunt_out = _hunt_capture(camera_name, camera_cfg, cfg, hunt_cfg)
         if hunt_out.get("status"):
             result.update(hunt_out)
-            return result
+            return result, None
         jpeg_bytes = hunt_out["jpeg_bytes"]
         img = hunt_out["img"]
         last_gate_metrics = hunt_out["gate_metrics"]
@@ -1206,14 +1233,14 @@ def run_cycle(camera_name: str, camera_cfg: dict, cfg: dict, schema: dict,
             log.warning("%s: capture attempt %d/%d failed: %s", camera_name, attempt, retry_max, e)
             if attempt == retry_max:
                 result.update(status="error", stage="capture", reason=str(e))
-                return result
+                return result, None
             time.sleep(1.0)
             continue
         except Exception as e:
             log.exception("%s: capture attempt %d/%d exception", camera_name, attempt, retry_max)
             if attempt == retry_max:
                 result.update(status="error", stage="capture", reason=f"{type(e).__name__}: {e}")
-                return result
+                return result, None
             time.sleep(1.0)
             continue
 
@@ -1223,7 +1250,7 @@ def run_cycle(camera_name: str, camera_cfg: dict, cfg: dict, schema: dict,
             log.warning("%s: decode attempt %d/%d failed: %s", camera_name, attempt, retry_max, e)
             if attempt == retry_max:
                 result.update(status="error", stage="decode", reason=str(e))
-                return result
+                return result, None
             time.sleep(1.0)
             continue
 
@@ -1233,7 +1260,7 @@ def run_cycle(camera_name: str, camera_cfg: dict, cfg: dict, schema: dict,
         log.info("%s: trivial gate failed attempt %d/%d metrics=%s", camera_name, attempt, retry_max, last_gate_metrics)
         if attempt == retry_max:
             result.update(status="gated", stage="trivial_gate", metrics=last_gate_metrics)
-            return result
+            return result, None
         time.sleep(1.0)
 
     # Exposure gate: cheap, reuses metrics from the trivial gate. Rejects
@@ -1249,7 +1276,7 @@ def run_cycle(camera_name: str, camera_cfg: dict, cfg: dict, schema: dict,
                  camera_name, exp_reason, last_gate_metrics)
         result.update(status="gated", stage="exposure", reason=exp_reason,
                       metrics=last_gate_metrics)
-        return result
+        return result, None
 
     # Sharpness gate: per-camera opt-in via `laplacian_floor` config. Rejects
     # blurry frames (bird too close to lens, motion blur). Zero extra cost —
@@ -1263,7 +1290,7 @@ def run_cycle(camera_name: str, camera_cfg: dict, cfg: dict, schema: dict,
                  camera_name, sharp_reason, last_gate_metrics)
         result.update(status="gated", stage="sharpness", reason=sharp_reason,
                       metrics=last_gate_metrics)
-        return result
+        return result, None
 
     # Motion gate: per-camera opt-in. Skip the VLM when the scene hasn't
     # changed since the last accepted frame for this camera. First frame
@@ -1273,7 +1300,7 @@ def run_cycle(camera_name: str, camera_cfg: dict, cfg: dict, schema: dict,
         if not accepted:
             log.info("%s: motion gate rejected metrics=%s", camera_name, motion_metrics)
             result.update(status="gated", stage="motion", metrics=motion_metrics)
-            return result
+            return result, None
         last_gate_metrics = {**last_gate_metrics, **motion_metrics}
 
     # Pause gate: flag-file control plane — touch /tmp/farm-pipeline.pause
@@ -1286,7 +1313,7 @@ def run_cycle(camera_name: str, camera_cfg: dict, cfg: dict, schema: dict,
             camera_name, camera_cfg, cfg, db_path, archive_root,
             jpeg_bytes, last_gate_metrics,
         ))
-        return result
+        return result, None
 
     # Local focus verdict, from pixels. Runs before the VLM call so the judge's
     # static (feed bowl) map keeps learning even on cycles where the VLM errors
@@ -1305,6 +1332,34 @@ def run_cycle(camera_name: str, camera_cfg: dict, cfg: dict, schema: dict,
     vlm_image = _downscale_for_vlm(
         jpeg_bytes, cfg.get("vlm_input_long_edge_px", 1024)
     )
+    return result, {
+        "result": result,
+        "jpeg_bytes": jpeg_bytes,
+        "vlm_image": vlm_image,
+        "gate_metrics": last_gate_metrics,
+        "measured_coverage": measured_coverage,
+        "focus_verdict": focus_verdict,
+        "archive_root": archive_root,
+    }
+
+
+def _score_and_publish(job: dict, camera_name: str, camera_cfg: dict, cfg: dict,
+                       schema: dict, prompt_template: str, db_path: Path,
+                       publish_lock: threading.Lock | None = None) -> dict:
+    """VLM side of a cycle: enrich → score → store → Discord/IG/story.
+
+    Safe to run on several threads at once for one camera (v2.91.0): it only
+    reads the job it was handed, store() serialises its own SQLite writes, and
+    the posting block runs under `publish_lock` when given so the lanes'
+    read-then-post cadence checks cannot race. Never raises.
+    """
+    result = job["result"]
+    jpeg_bytes = job["jpeg_bytes"]
+    vlm_image = job["vlm_image"]
+    last_gate_metrics = job["gate_metrics"]
+    measured_coverage = job["measured_coverage"]
+    focus_verdict = job["focus_verdict"]
+    archive_root = job["archive_root"]
     try:
         vlm_result = enrich(
             image_bytes=vlm_image,
@@ -1395,103 +1450,106 @@ def run_cycle(camera_name: str, camera_cfg: dict, cfg: dict, schema: dict,
         has_concerns=store_result["has_concerns"],
     )
 
-    # Auto-post gems to Discord. Never break the cycle on a failed post.
-    try:
-        if should_post(vlm_result["metadata"], store_result["tier"], camera_id=camera_name):
-            # 18-Nov-2026: s7-cam gems go to the Arena #farm channel; see
-            # gem_poster.webhook_for_camera.
-            webhook = webhook_for_camera(camera_name)
-            # v2.44.5: Discord-lane caption trim (~300 chars, sentence-aware).
-            # IG lane below uses the untrimmed caption_draft by design.
-            _caption = trim_caption(vlm_result["metadata"].get("caption_draft", "") or "")
-            _score = vlm_result["metadata"].get("overall_score")
-            # v2.89.0: s7-cam gems show the combined classifier's emoji
-            # (❤️/❌/🧐) instead of "⭐ N/100". The model runs in the
-            # localhost scorer service, never in this daemon; any failure
-            # returns None and the caption keeps the old ⭐ line.
-            _cls_cfg = classifier_settings(cfg)
-            _cls_result = None
-            if _cls_cfg["enabled"] and camera_name in _cls_cfg["cameras"]:
-                _cls_result = score_jpeg(jpeg_bytes, _cls_cfg["url"], _cls_cfg["timeout"])
-                if _cls_result is not None:
-                    log.info("%s: classifier emoji %s (%s, x=%s, probs=%s) gem=%s old_score=%s",
-                             camera_name, _cls_result.get("emoji"), _cls_result.get("source"),
-                             _cls_result.get("x_score"), _cls_result.get("head_probs"),
-                             store_result.get("gem_id"), _score)
-                    record_classifier_result(db_path, store_result.get("gem_id"), _cls_result)
-            # 99%-er: a frame-filling, ridiculous, claw-out bird (Boss's bar).
-            # v2.73.0: >=87 (was >=90), re-derived when the score went to five
-            # axes — the same frame scores differently on the new scale, so a
-            # threshold carried over unchanged would silently change how often
-            # this @-mentions Boss. 87 is where the frame he called "a 100%
-            # shot" lands (id 2825208: three hens, coverage 70, 80 on the old
-            # scale), which is the definition of the ping. Backtested at 7.0
-            # @-mentions/day against 6.1/day today — parity, not a firehose.
-            # v2.89.0: the ping logic moved into compose_gem_caption unchanged
-            # (same _BIRD_SELFIE_PING_SCORE on the old score); with a classifier
-            # result the 💯 is dropped from the ping line.
-            _caption = compose_gem_caption(_caption, _score, camera_name, _cls_result,
-                                           _BIRD_SELFIE_PING_SCORE, _cls_cfg["cameras"])
-            # v2.67.1: honour the return value. This used to set
-            # posted_to_discord=True unconditionally, so a gem that Discord
-            # rejected still logged as posted — which is exactly how four
-            # 503-dropped gems on 07-Aug-2026 looked completely healthy in
-            # the log. A silent delivery failure at this stage is the most
-            # expensive kind: the frame already passed every quality gate.
-            # Latency is bounded deliberately. post_gem runs INLINE in the
-            # daemon's tick loop, and it fires immediately after a strong
-            # verdict — i.e. at the start of the 90 s HOT window, the single
-            # highest-value sampling period we have (6.16x lift). At the
-            # default 20 s timeout / 2 s backoff, three attempts could freeze
-            # capture for 66 s and undo the throughput work outright. 8 s /
-            # 1 s caps the worst case at ~27 s. The observed 503s returned in
-            # well under a second, so this costs nothing in the normal case.
-            result["posted_to_discord"] = post_gem(
-                image_bytes=jpeg_bytes,
-                caption=_caption,
+    # v2.91.0: one poster at a time per lane, so near-simultaneous verdicts
+    # from the s7 lane's workers can't race the IG/story cadence checks.
+    with (publish_lock or nullcontext()):
+        # Auto-post gems to Discord. Never break the cycle on a failed post.
+        try:
+            if should_post(vlm_result["metadata"], store_result["tier"], camera_id=camera_name):
+                # 18-Nov-2026: s7-cam gems go to the Arena #farm channel; see
+                # gem_poster.webhook_for_camera.
+                webhook = webhook_for_camera(camera_name)
+                # v2.44.5: Discord-lane caption trim (~300 chars, sentence-aware).
+                # IG lane below uses the untrimmed caption_draft by design.
+                _caption = trim_caption(vlm_result["metadata"].get("caption_draft", "") or "")
+                _score = vlm_result["metadata"].get("overall_score")
+                # v2.89.0: s7-cam gems show the combined classifier's emoji
+                # (❤️/❌/🧐) instead of "⭐ N/100". The model runs in the
+                # localhost scorer service, never in this daemon; any failure
+                # returns None and the caption keeps the old ⭐ line.
+                _cls_cfg = classifier_settings(cfg)
+                _cls_result = None
+                if _cls_cfg["enabled"] and camera_name in _cls_cfg["cameras"]:
+                    _cls_result = score_jpeg(jpeg_bytes, _cls_cfg["url"], _cls_cfg["timeout"])
+                    if _cls_result is not None:
+                        log.info("%s: classifier emoji %s (%s, x=%s, probs=%s) gem=%s old_score=%s",
+                                 camera_name, _cls_result.get("emoji"), _cls_result.get("source"),
+                                 _cls_result.get("x_score"), _cls_result.get("head_probs"),
+                                 store_result.get("gem_id"), _score)
+                        record_classifier_result(db_path, store_result.get("gem_id"), _cls_result)
+                # 99%-er: a frame-filling, ridiculous, claw-out bird (Boss's bar).
+                # v2.73.0: >=87 (was >=90), re-derived when the score went to five
+                # axes — the same frame scores differently on the new scale, so a
+                # threshold carried over unchanged would silently change how often
+                # this @-mentions Boss. 87 is where the frame he called "a 100%
+                # shot" lands (id 2825208: three hens, coverage 70, 80 on the old
+                # scale), which is the definition of the ping. Backtested at 7.0
+                # @-mentions/day against 6.1/day today — parity, not a firehose.
+                # v2.89.0: the ping logic moved into compose_gem_caption unchanged
+                # (same _BIRD_SELFIE_PING_SCORE on the old score); with a classifier
+                # result the 💯 is dropped from the ping line.
+                _caption = compose_gem_caption(_caption, _score, camera_name, _cls_result,
+                                               _BIRD_SELFIE_PING_SCORE, _cls_cfg["cameras"])
+                # v2.67.1: honour the return value. This used to set
+                # posted_to_discord=True unconditionally, so a gem that Discord
+                # rejected still logged as posted — which is exactly how four
+                # 503-dropped gems on 07-Aug-2026 looked completely healthy in
+                # the log. A silent delivery failure at this stage is the most
+                # expensive kind: the frame already passed every quality gate.
+                # Latency is bounded deliberately. post_gem runs INLINE in the
+                # daemon's tick loop, and it fires immediately after a strong
+                # verdict — i.e. at the start of the 90 s HOT window, the single
+                # highest-value sampling period we have (6.16x lift). At the
+                # default 20 s timeout / 2 s backoff, three attempts could freeze
+                # capture for 66 s and undo the throughput work outright. 8 s /
+                # 1 s caps the worst case at ~27 s. The observed 503s returned in
+                # well under a second, so this costs nothing in the normal case.
+                result["posted_to_discord"] = post_gem(
+                    image_bytes=jpeg_bytes,
+                    caption=_caption,
+                    camera_name=camera_name,
+                    webhook_url=webhook,
+                    timeout=8,
+                    backoff_seconds=1.0,
+                )
+        except Exception as e:
+            log.warning("%s: gem post wrapper failed: %s", camera_name, e)
+
+        # Auto-post gems to Instagram. Gated on config["instagram"]["enabled"]
+        # (default false). Separate from Discord so the two posting lanes fail
+        # independently. Never break the cycle — IG API hiccups, Graph rate
+        # limits, git-push issues, etc. all get logged and the pipeline rolls on.
+        try:
+            _maybe_post_to_ig(
+                cfg=cfg,
+                db_path=db_path,
                 camera_name=camera_name,
-                webhook_url=webhook,
-                timeout=8,
-                backoff_seconds=1.0,
+                gem_id=store_result.get("gem_id"),
+                vlm_metadata=vlm_result["metadata"],
+                store_result=store_result,
+                result=result,
             )
-    except Exception as e:
-        log.warning("%s: gem post wrapper failed: %s", camera_name, e)
+        except Exception as e:
+            log.warning("%s: IG post wrapper failed: %s", camera_name, e)
 
-    # Auto-post gems to Instagram. Gated on config["instagram"]["enabled"]
-    # (default false). Separate from Discord so the two posting lanes fail
-    # independently. Never break the cycle — IG API hiccups, Graph rate
-    # limits, git-push issues, etc. all get logged and the pipeline rolls on.
-    try:
-        _maybe_post_to_ig(
-            cfg=cfg,
-            db_path=db_path,
-            camera_name=camera_name,
-            gem_id=store_result.get("gem_id"),
-            vlm_metadata=vlm_result["metadata"],
-            store_result=store_result,
-            result=result,
-        )
-    except Exception as e:
-        log.warning("%s: IG post wrapper failed: %s", camera_name, e)
-
-    # Auto-post to Instagram Stories. Independent of the feed-post lane:
-    # looser predicate (decent+soft allowed), independent cadence
-    # (min_hours_between_stories), no per-camera dedup. A single gem can
-    # in theory trigger both a feed post and a story, but in practice the
-    # tier/quality thresholds differ so they land on different gems.
-    # Gated on config["instagram"]["stories"]["enabled"] (default false).
-    try:
-        _maybe_post_to_story(
-            cfg=cfg,
-            db_path=db_path,
-            camera_name=camera_name,
-            gem_id=store_result.get("gem_id"),
-            vlm_metadata=vlm_result["metadata"],
-            store_result=store_result,
-            result=result,
-        )
-    except Exception as e:
-        log.warning("%s: IG story wrapper failed: %s", camera_name, e)
+        # Auto-post to Instagram Stories. Independent of the feed-post lane:
+        # looser predicate (decent+soft allowed), independent cadence
+        # (min_hours_between_stories), no per-camera dedup. A single gem can
+        # in theory trigger both a feed post and a story, but in practice the
+        # tier/quality thresholds differ so they land on different gems.
+        # Gated on config["instagram"]["stories"]["enabled"] (default false).
+        try:
+            _maybe_post_to_story(
+                cfg=cfg,
+                db_path=db_path,
+                camera_name=camera_name,
+                gem_id=store_result.get("gem_id"),
+                vlm_metadata=vlm_result["metadata"],
+                store_result=store_result,
+                result=result,
+            )
+        except Exception as e:
+            log.warning("%s: IG story wrapper failed: %s", camera_name, e)
     return result
 
 
@@ -1982,6 +2040,136 @@ def _run_raw_camera_thread(camera_name: str, ccfg: dict, cfg: dict,
         _STOP.wait(timeout=max(0.5, cadence - elapsed))
 
 
+def vlm_in_flight_target(cfg: dict, loaded_slots: int) -> int:
+    """How many s7-lane frames may be scored at once (v2.91.0).
+
+    `vlm_max_in_flight` in tools/pipeline/config.json: "auto" (default) means
+    the loaded model's parallel slots minus `vlm_reserve_slots` (default 1,
+    left free so Guardian's night verifier — a separate process on the same
+    LM Studio — never queues behind the pipeline). An integer caps it at that
+    figure, but never above what the loaded model can actually serve. Never
+    below 1, so a one-slot model gives today's one-at-a-time behaviour.
+    """
+    reserve = max(0, int(cfg.get("vlm_reserve_slots", 1)))
+    by_slots = max(1, int(loaded_slots) - reserve)
+    setting = cfg.get("vlm_max_in_flight", "auto")
+    if setting is None or str(setting).lower() == "auto":
+        return by_slots
+    return max(1, min(int(setting), by_slots))
+
+
+def _run_vlm_lane_thread(camera_name: str, ccfg: dict, cfg: dict, schema: dict,
+                         prompt_template: str, db_path: Path, archive_root: Path,
+                         motion_gate: MotionGate | None = None) -> None:
+    """Keep up to N frames from one VLM camera in flight at once (v2.91.0).
+
+    Producer/consumer. This thread is the producer: it runs _prepare_vlm_job
+    (capture, gates, YOLO, focus check) one frame at a time, so every piece of
+    per-camera state stays single-threaded. Each prepared frame goes to a
+    worker pool that runs _score_and_publish. The producer starts the next
+    capture as soon as a slot is free instead of waiting for the verdict,
+    which is what overlaps the phone's slow capture with the model's scoring.
+
+    N comes from vlm_in_flight_target, re-read from LM Studio every
+    `vlm_slots_refresh_seconds` (default 60) so a model swap with fewer slots
+    shrinks it. The process-wide enrich() semaphore is set to the same N.
+    """
+    pool_cap = max(1, int(cfg.get("vlm_lane_max_workers", 8)))
+    refresh_s = float(cfg.get("vlm_slots_refresh_seconds", 60))
+    pool = ThreadPoolExecutor(max_workers=pool_cap,
+                              thread_name_prefix=f"vlm-{camera_name}")
+    slot_cond = threading.Condition()
+    publish_lock = threading.Lock()   # one poster at a time (cadence checks)
+    cadence_lock = threading.Lock()   # _HUNT_STATE + next_due
+    state = {"in_flight": 0, "target": 1, "next_due": 0.0, "cycles": 0,
+             "sized_at": float("-inf")}
+
+    def _finish(r: dict, t0: float, submitted: bool) -> None:
+        """Cadence + the same log line run_daemon writes for every cycle."""
+        with cadence_lock:
+            cadence = _next_cadence(camera_name, ccfg, r)
+            due = time.monotonic() + cadence
+            # A worker's verdict may only bring the next capture forward (HOT),
+            # never push it back past what the producer already scheduled.
+            state["next_due"] = min(state["next_due"], due) if submitted else due
+            state["cycles"] += 1
+            n = state["cycles"]
+        with slot_cond:
+            in_flight = state["in_flight"]
+        log.info("%s: %s elapsed=%.1fs next_in=%.1fs in_flight=%d (cycle #%d)",
+                 camera_name, json.dumps(r, default=str),
+                 time.monotonic() - t0, cadence, in_flight, n)
+
+    def _work(job: dict, t0: float) -> None:
+        try:
+            r = _score_and_publish(job, camera_name, ccfg, cfg, schema,
+                                   prompt_template, db_path,
+                                   publish_lock=publish_lock)
+        except Exception as e:  # _score_and_publish should never raise
+            log.exception("%s: lane worker raised unexpectedly", camera_name)
+            r = {"camera": camera_name, "status": "error", "stage": "orchestrator",
+                 "reason": f"{type(e).__name__}: {e}"}
+        finally:
+            with slot_cond:
+                state["in_flight"] -= 1
+                slot_cond.notify_all()
+        _finish(r, t0, submitted=True)
+
+    log.info("%s: parallel VLM lane started (workers up to %d)", camera_name, pool_cap)
+    try:
+        while not _STOP.is_set():
+            now = time.monotonic()
+            if now - state["sized_at"] >= refresh_s:
+                state["sized_at"] = now
+                slots = loaded_parallel_slots(cfg["lm_studio_base"], cfg["vlm_model_id"])
+                if slots is not None:
+                    target = min(pool_cap, vlm_in_flight_target(cfg, slots))
+                    if target != state["target"]:
+                        log.info("%s: scoring up to %d frames at once "
+                                 "(loaded model has %d slots)", camera_name, target, slots)
+                    with slot_cond:
+                        state["target"] = target
+                        slot_cond.notify_all()
+                    set_max_in_flight(target)
+
+            with slot_cond:
+                if state["in_flight"] >= state["target"]:
+                    slot_cond.wait(timeout=1.0)
+                    continue
+            with cadence_lock:
+                wait = state["next_due"] - time.monotonic()
+            if wait > 0:
+                _STOP.wait(timeout=min(wait, 1.0))
+                continue
+
+            t0 = time.monotonic()
+            try:
+                result, job = _prepare_vlm_job(camera_name, ccfg, cfg, db_path,
+                                               archive_root, motion_gate=motion_gate)
+            except Exception as e:  # _prepare_vlm_job should never raise
+                log.exception("%s: lane capture raised unexpectedly", camera_name)
+                result, job = {"camera": camera_name, "status": "error",
+                               "stage": "orchestrator",
+                               "reason": f"{type(e).__name__}: {e}"}, None
+            if job is None:
+                _finish(result, t0, submitted=False)
+                continue
+
+            with slot_cond:
+                state["in_flight"] += 1
+            # Schedule the next capture now, from the state as it stands: a
+            # frame that reached the VLM was not a presence miss, so this is
+            # the warm (or still-HOT) cadence. The verdict can shorten it later.
+            with cadence_lock:
+                state["next_due"] = time.monotonic() + _next_cadence(
+                    camera_name, ccfg, {"status": "submitted"})
+            pool.submit(_work, job, t0)
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
+        log.info("%s: parallel VLM lane stopped after %d cycles",
+                 camera_name, state["cycles"])
+
+
 def run_daemon() -> int:
     global _MOTION_GATE
     cfg, schema, prompt_template, db_path, archive_root = _load_configs()
@@ -2031,6 +2219,24 @@ def run_daemon() -> int:
     # Rolling-buffer capture threads (v2.81.0) for cameras that opt in.
     _start_rolling_capture(cfg)
 
+    # Parallel VLM lanes (v2.91.0): a VLM camera with `vlm_parallel_lane`
+    # leaves the shared scheduler below and gets its own producer thread plus
+    # a worker pool that keeps several frames scoring at once.
+    lane_threads: list[threading.Thread] = []
+    for name, ccfg in cfg["cameras"].items():
+        if not ccfg.get("enabled", False) or ccfg.get("vlm_bypass", False):
+            continue
+        if not ccfg.get("vlm_parallel_lane", False):
+            continue
+        t = threading.Thread(
+            target=_run_vlm_lane_thread,
+            args=(name, ccfg, cfg, schema, prompt_template, db_path, archive_root),
+            kwargs={"motion_gate": _MOTION_GATE},
+            name=f"lane-{name}", daemon=True,
+        )
+        t.start()
+        lane_threads.append(t)
+
     # Per-camera next-due tracking (VLM-gated cameras only)
     now = time.monotonic()
     next_due: dict[str, float] = {}
@@ -2039,6 +2245,8 @@ def run_daemon() -> int:
             continue
         if ccfg.get("vlm_bypass", False):
             continue  # handled by dedicated thread above
+        if ccfg.get("vlm_parallel_lane", False):
+            continue  # handled by its parallel VLM lane above
         # Stagger start so all cameras don't fire at the same instant — spread
         # across the first minute.
         offset = (hash(name) % 60)
@@ -2117,6 +2325,8 @@ def run_daemon() -> int:
         # Sleep 1s between ticks; signals still wake us via _STOP
         _STOP.wait(timeout=1.0)
 
+    for t in lane_threads:
+        t.join(timeout=30)
     log.info("daemon shutdown, ran %d cycles", cycle_count)
     return 0
 

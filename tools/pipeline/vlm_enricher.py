@@ -1,4 +1,4 @@
-# Author: Claude Opus 4.7 (1M context); Claude Opus 5.5 Medium (30-Nov-2026 — clean_concerns drops Gemma's "none" placeholders so ordinary frames are no longer flagged has_concerns, v2.83.0)
+# Author: Claude Opus 4.7 (1M context); Claude Opus 5.5 Medium (30-Nov-2026 — clean_concerns drops Gemma's "none" placeholders so ordinary frames are no longer flagged has_concerns, v2.83.0); Claude Opus 5.5 Medium (20-Dec-2026 — single-in-flight lock is now a semaphore sized by set_max_in_flight, default 1; loaded instances report their parallel slots; loaded_parallel_slots(), v2.91.0)
 # Date: 20-April-2026 (v2.30.0 — OpenAI-compat + response_format grammar sampling)
 # PURPOSE: Send a captured JPEG to LM Studio's currently-loaded VLM and return
 #          a schema-conforming metadata dict.
@@ -32,7 +32,8 @@
 #              (resolve_loaded_vlm, v2.72.0)
 #            - never auto-load via the chat endpoint (skip the cycle when
 #              no vision model is loaded at all)
-#            - single in-flight via module-level threading.Lock
+#            - single in-flight by default via a module-level semaphore of size 1;
+#              the pipeline daemon raises it for the s7-cam lane (v2.91.0)
 #
 #          03-June-2026 (Claude Opus 4.8, 1M context): added
 #          ensure_model_loaded() — the controlled startup-only load path the
@@ -86,7 +87,31 @@ import requests
 
 log = logging.getLogger("pipeline.vlm_enricher")
 
-_VLM_LOCK = threading.Lock()  # single in-flight per process
+# How many /v1/chat/completions calls this process may have in flight at once.
+# One by default, so every caller (bird-photo ingest, reel captions, the iPhone
+# lane, __main__) keeps the original single-in-flight behaviour. Only the
+# pipeline daemon raises it, via set_max_in_flight(), for the s7-cam lane
+# (v2.91.0). A semaphore rather than a lock so it can admit N at once.
+_VLM_SLOTS = threading.BoundedSemaphore(1)
+_VLM_SLOTS_SIZE = 1
+_VLM_SLOTS_GUARD = threading.Lock()
+
+
+def set_max_in_flight(n: int) -> int:
+    """Allow up to n concurrent VLM calls in this process (minimum 1).
+
+    Swaps in a fresh semaphore. Calls already holding a slot on the old one
+    finish and release it there, so a change takes effect for new calls only
+    and never strands a caller. Returns the size now in force.
+    """
+    global _VLM_SLOTS, _VLM_SLOTS_SIZE
+    n = max(1, int(n))
+    with _VLM_SLOTS_GUARD:
+        if n != _VLM_SLOTS_SIZE:
+            _VLM_SLOTS = threading.BoundedSemaphore(n)
+            _VLM_SLOTS_SIZE = n
+            log.info("vlm: up to %d calls in flight per process", n)
+        return _VLM_SLOTS_SIZE
 
 
 class EnricherError(Exception):
@@ -117,7 +142,8 @@ def _loaded_instances(lm_base: str, timeout: int = 5) -> list[dict]:
     models (qwen3.8-27b, bonsai-27b, qwen3.5-9b) was never checked, so a
     v0 filter can silently skip exactly the model Boss has loaded.
 
-    Returns [{"model", "instance_id", "context_length", "vision"}, ...] in LM
+    Returns [{"model", "instance_id", "context_length", "parallel", "vision"},
+    ...] in LM
     Studio's listing order. `instance_id` is what /v1/chat/completions
     accepts; it differs from the model key once a second instance of the
     same model exists (e.g. "qwen/qwen3-vl-4b:2"). Raises requests
@@ -134,6 +160,9 @@ def _loaded_instances(lm_base: str, timeout: int = 5) -> list[dict]:
                 "model": model.get("key"),
                 "instance_id": inst.get("id") or model.get("key"),
                 "context_length": int((inst.get("config") or {}).get("context_length") or 0),
+                # Concurrent prediction slots the instance was loaded with
+                # (LM Studio "max concurrent predictions"). 1 when not reported.
+                "parallel": max(1, int((inst.get("config") or {}).get("parallel") or 1)),
                 "vision": vision,
             })
     return instances
@@ -196,6 +225,27 @@ def resolve_loaded_vlm(lm_base: str, preferred_model_id: str, timeout: int = 5) 
             log.info("vlm: preferred model %r is loaded again; using it", resolved)
         _last_resolution = pair
     return resolved
+
+
+def loaded_parallel_slots(lm_base: str, preferred_model_id: str,
+                          timeout: int = 5) -> int | None:
+    """Parallel slots of the vision model resolve_loaded_vlm would pick right now.
+
+    Read-only, same selection rule as resolve_loaded_vlm (preferred if loaded,
+    else the first loaded vision model). Returns 1 when nothing vision-capable
+    is loaded, and None when LM Studio did not answer, so the caller can keep
+    the size it already had instead of collapsing on one slow listing.
+    """
+    try:
+        loaded = _loaded_instances(lm_base, timeout=timeout)
+    except Exception as e:  # noqa: BLE001 — sizing must never raise
+        log.warning("vlm: could not read loaded slots (%s: %s)",
+                    type(e).__name__, e)
+        return None
+    vision = [i for i in loaded if i["vision"]]
+    chosen = next((i for i in vision if _matches(i, preferred_model_id)), None) \
+        or (vision[0] if vision else None)
+    return int(chosen["parallel"]) if chosen else 1
 
 
 def ensure_model_loaded(
@@ -490,7 +540,8 @@ def enrich(
         },
     }
 
-    with _VLM_LOCK:
+    slots = _VLM_SLOTS  # bind once: set_max_in_flight may swap it mid-call
+    with slots:
         t0 = time.monotonic()
         try:
             r = requests.post(
