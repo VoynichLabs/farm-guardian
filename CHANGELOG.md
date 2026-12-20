@@ -2,6 +2,15 @@
 
 All notable changes to Farm Guardian are documented here. Follows [Semantic Versioning](https://semver.org/).
 
+## [2.91.1] - 2026-12-20 — Birdcatraz Wi-Fi hotspot on the Pi: the S7 link is fast now (Claude Opus 5.5 Medium)
+
+**What:** farm-pi5's built-in Wi-Fi is now a hotspot bridged to its wired cable at Birdcatraz, same network name and
+password as the house, channel 11. The S7 (and the house-yard Reolink and MacBook Air) joined it. No code or camera
+config changed. **Why:** the phone's weak link to the router, not the Mini, was the bottleneck (same slowness from
+the wired Pi). **Result:** a phone picture now takes 1–2 s instead of 4–18 s; s7 frames scored went from 1.75 to
+about 11 a minute (3.3-minute window), and gems post again. Full record, undo, and a router trap found on the way
+(the client-list block button switches on an old deny list): `docs/20-Dec-2026-birdcatraz-pi-wifi-hotspot.md`.
+
 ## [2.91.0] - 2026-12-20 — s7-cam frames are scored several at a time (Claude Opus 5.5 Medium)
 
 **What:** the s7-cam lane now keeps up to N frames scoring at once on the small model on the Mini.

@@ -60,6 +60,14 @@ blip (v2.89.5); if spam returns, that fix regressed.
 the Pi, house-yard and the S7. Flushing it did nothing; turning the Mini's Wi-Fi off and on
 (`networksetup -setairportpower en1 off`, wait 4 s, `on`) fixed every device at once.** (Claude Opus 5.5 Low)
 
+## Birdcatraz has its own Wi-Fi hotspot on farm-pi5 (20-Dec-2026)
+
+The Pi's built-in Wi-Fi is an access point bridged to its wired cable, same network name and password as the
+house, channel 11. The S7, the house-yard Reolink and the MacBook Air use it; if the Pi is down they fall back to
+the router on their own. If the Pi's networking is ever in doubt, `/usr/local/sbin/birdcatraz-ap-rollback.sh` on
+the Pi restores plain wired. **⛔ Never press "block" in the router's client list:** it switches on an old deny list
+that cuts off the Boss's laptop, phone and watch. Detail: `docs/20-Dec-2026-birdcatraz-pi-wifi-hotspot.md`.
+
 ## `s7-cam` KEEPS DROPPING AND COMING BACK — READ THE UPTIME SEGMENTS, IT IS THE BATTERY
 
 **COLLAPSING uptime is a dying battery, and it is the ONLY thing that produces that shape.**
