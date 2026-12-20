@@ -495,6 +495,13 @@ system.
   `lms load google/gemma-4-e2b --context-length 16384`. A bare `lms load` gets LM Studio's `max`
   default (262k context × 4 slots), which doubled the verifier's response time on 08–10 Sep.
 
+**✅ 20-Dec-2026 (v2.91.0): the pipeline daemon scores s7-cam frames several at once.** It reads the loaded
+model's parallel slots from LM Studio and keeps that many minus one in flight (one left for Guardian's night
+verifier); a one-slot model means one at a time, as before. Every other caller is still one at a time. **If s7
+scoring looks slow, check the phone capture first, not the model:** on 20-Dec the model half went 18 to 43 frames
+a minute, but each phone burst took 12 to 56 s over a bad link, so only one frame was ever in flight. The log
+line's `in_flight=` shows it. Off switch: `s7-cam.vlm_parallel_lane: false`. (Claude Opus 5.5 Medium)
+
 **Do NOT suggest "freeing resources" by quitting LM Studio.** It looks
 like an idle GUI app holding memory but it is the VLM backend for every
 active camera. The correct lever for memory pressure is model choice /

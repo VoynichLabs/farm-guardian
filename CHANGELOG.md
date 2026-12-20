@@ -2,6 +2,43 @@
 
 All notable changes to Farm Guardian are documented here. Follows [Semantic Versioning](https://semver.org/).
 
+## [2.91.0] - 2026-12-20 — s7-cam frames are scored several at a time (Claude Opus 5.5 Medium)
+
+**What:** the s7-cam lane now keeps up to N frames scoring at once on the small model on the Mini.
+`tools/pipeline/orchestrator.py`: `run_cycle` is split into `_prepare_vlm_job` (capture, gates, YOLO, focus
+check) and `_score_and_publish` (VLM, score, store, Discord/IG/story); a camera with `vlm_parallel_lane: true`
+(only s7-cam) leaves the shared scheduler for `_run_vlm_lane_thread`, one capture thread feeding a worker pool.
+`tools/pipeline/vlm_enricher.py`: the single-in-flight lock is a semaphore, size 1 unless `set_max_in_flight`
+raises it, so bird-photo ingest, reel captions and the iPhone lane stay one at a time; loaded instances now report
+their `parallel` slots and `loaded_parallel_slots()` reads them. N is `vlm_max_in_flight` in
+`tools/pipeline/config.json` (`"auto"`: the loaded model's slots minus `vlm_reserve_slots`, default 1, kept free
+for Guardian's night verifier; never below 1, so a one-slot model behaves exactly as before), re-read every 60 s.
+Live: Gemma 4 E2B has 4 slots, so 3.
+
+**Why:** the Boss wants the Mini judging pictures pretty much constantly. Scoring was serial in two places: the
+lock (there since v2.23.0; the pipeline never sent four at once, the "parallel 4" in older entries is LM Studio's
+load setting) and the scheduler, which ran capture through posting for one frame before starting the next.
+
+**Measured (20-Dec-2026):**
+- Model half, the same 12 archived s7 frames at 768 px on the live Gemma: one at a time 40.4 s (17.8 frames/min,
+  ~3.1 s a call); three at once 16.9 s (42.7 frames/min, ~3.7 s a call). Same verdicts on 11 of 12 (the 12th
+  went skip to decent; temperature is 0.5).
+- Live, end to end: before, 85 to 110 s7 frames scored an hour in daylight (19 and 20 Dec). The first 6 minutes
+  after the restart scored 12 (about 2 a minute), with never more than one frame in flight: each phone burst took
+  12 to 56 s because the link to the phone is slow today (one 1.7 MB `/shot.jpg` took 3.6 to 18 s; the Mini's Wi-Fi
+  lost 5% of pings to the router). **The model is no longer the limit; the phone capture is.** The lane will fill
+  its 3 slots on its own whenever capture is faster than scoring (a healthy link, or the rolling buffer).
+- Gem volume: no cooldown added. Each scored frame is still a different burst, as before.
+
+**How it stays safe:** capture-side state (YOLO, the focus judge's learned map, the burst, cadence) only ever runs
+on the lane's one capture thread; posting runs under one lane lock so IG/story cadence checks cannot race;
+SQLite writes already go through `store._DB_LOCK`. The model id is still resolved from LM Studio's loaded list on
+every call (not cached), so nothing can auto-load a model. Nothing is loaded, unloaded or swapped. Tests:
+`tools/pipeline/test_vlm_parallel_lane.py` (8 pass, including a lane run that holds exactly 3 in flight and
+captures on one thread); the other pipeline tests still pass. Plan:
+`docs/20-Dec-2026-s7-parallel-vlm-scoring-plan.md`. **Rollback:** set `s7-cam.vlm_parallel_lane` to `false` (or
+`vlm_max_in_flight` to 1) and `launchctl kickstart -k gui/$(id -u)/com.farmguardian.pipeline`.
+
 ## [2.90.0] - 2026-12-20 — S7 camera app restarts itself when it freezes (Claude Opus 5.5 Low)
 
 **What:** new `tools/s7-ipwebcam-watchdog/watchdog.py`, run every 2 minutes by
