@@ -56,6 +56,9 @@ losing `s7-cam`, `duo2` and the Pi while the Pi reached all of them with zero lo
 `ssh markb@192.168.0.17 '(exec 3<>/dev/tcp/192.168.0.249/8080) && echo s7 up'` plus
 `ping -c 40 -i 0.5 192.168.0.1` on the Mini. The camera watchdog now posts once per camera, not per
 blip (v2.89.5); if spam returns, that fix regressed.
+**20-Dec-2026: it recurred with good signal (-55 dBm) but the Mini's address table stuck on "incomplete" for
+the Pi, house-yard and the S7. Flushing it did nothing; turning the Mini's Wi-Fi off and on
+(`networksetup -setairportpower en1 off`, wait 4 s, `on`) fixed every device at once.** (Claude Opus 5.5 Low)
 
 ## `s7-cam` KEEPS DROPPING AND COMING BACK — READ THE UPTIME SEGMENTS, IT IS THE BATTERY
 
