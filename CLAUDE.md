@@ -500,7 +500,7 @@ model's parallel slots from LM Studio and keeps that many minus one in flight (o
 verifier); a one-slot model means one at a time, as before. Every other caller is still one at a time. **If s7
 scoring looks slow, check the phone capture first, not the model:** on 20-Dec the model half went 18 to 43 frames
 a minute, but each phone burst took 12 to 56 s over a bad link, so only one frame was ever in flight. The log
-line's `in_flight=` shows it. Off switch: `s7-cam.vlm_parallel_lane: false`. (Claude Opus 5.5 Medium)
+line's `in_flight=` is how many were scoring when that frame finished, itself included. Off switch: `s7-cam.vlm_parallel_lane: false`. (Claude Opus 5.5 Medium)
 
 **Do NOT suggest "freeing resources" by quitting LM Studio.** It looks
 like an idle GUI app holding memory but it is the VLM backend for every

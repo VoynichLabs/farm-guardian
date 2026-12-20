@@ -247,6 +247,50 @@ def test_run_cycle_still_runs_both_halves_in_order():
         o._prepare_vlm_job, o._score_and_publish = saved
 
 
+def test_score_and_publish_posts_a_gem_under_the_publish_lock():
+    """The posting block moved into _score_and_publish and under publish_lock;
+    a gem must still reach post_gem, with the lock held while it posts."""
+    o = orchestrator
+    names = ["enrich", "store", "should_post", "post_gem", "webhook_for_camera",
+             "classifier_settings", "_maybe_post_to_ig", "_maybe_post_to_story"]
+    saved = {n: getattr(o, n) for n in names}
+    publish_lock = threading.Lock()
+    seen = {}
+    meta = {"scene": "yard", "bird_count": 1, "activity": "foraging",
+            "image_quality": "sharp", "share_worth": "strong",
+            "caption_draft": "A hen.", "bird_face_visible": True,
+            "subject_coverage_pct": 60}
+
+    def fake_post(**kw):
+        seen["locked"] = publish_lock.locked()
+        seen["caption"] = kw["caption"]
+        return True
+
+    o.enrich = lambda **kw: {"metadata": dict(meta), "model_id": "m", "inference_ms": 5}
+    o.store = lambda **kw: {"tier": "strong", "image_path": "x.jpg",
+                            "has_concerns": False, "gem_id": 1}
+    o.should_post = lambda md, tier, camera_id=None: True
+    o.post_gem = fake_post
+    o.webhook_for_camera = lambda cam: "https://discord.test/hook"
+    o.classifier_settings = lambda cfg: {"enabled": False, "cameras": [], "url": "", "timeout": 1}
+    o._maybe_post_to_ig = lambda **kw: None
+    o._maybe_post_to_story = lambda **kw: None
+    job = {"result": {"camera": "s7-cam"}, "jpeg_bytes": b"j", "vlm_image": b"v",
+           "gate_metrics": {}, "measured_coverage": None, "focus_verdict": None,
+           "archive_root": Path("/nonexistent")}
+    cfg = {"lm_studio_base": LM, "vlm_model_id": "m"}
+    try:
+        r = o._score_and_publish(job, "s7-cam", {}, cfg, {}, "", Path("/nonexistent"),
+                                 publish_lock=publish_lock)
+    finally:
+        for n, v in saved.items():
+            setattr(o, n, v)
+    assert r["status"] == "ok", r
+    assert r.get("posted_to_discord") is True, r
+    assert seen.get("locked") is True, seen
+    assert not publish_lock.locked()
+
+
 if __name__ == "__main__":
     import logging
     logging.basicConfig(level=logging.WARNING)

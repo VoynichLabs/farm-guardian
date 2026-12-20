@@ -23,18 +23,22 @@ load setting) and the scheduler, which ran capture through posting for one frame
 - Model half, the same 12 archived s7 frames at 768 px on the live Gemma: one at a time 40.4 s (17.8 frames/min,
   ~3.1 s a call); three at once 16.9 s (42.7 frames/min, ~3.7 s a call). Same verdicts on 11 of 12 (the 12th
   went skip to decent; temperature is 0.5).
-- Live, end to end: before, 85 to 110 s7 frames scored an hour in daylight (19 and 20 Dec). The first 6 minutes
-  after the restart scored 12 (about 2 a minute), with never more than one frame in flight: each phone burst took
-  12 to 56 s because the link to the phone is slow today (one 1.7 MB `/shot.jpg` took 3.6 to 18 s; the Mini's Wi-Fi
-  lost 5% of pings to the router). **The model is no longer the limit; the phone capture is.** The lane will fill
-  its 3 slots on its own whenever capture is faster than scoring (a healthy link, or the rolling buffer).
+- Live, end to end, counted from `image_archive`: the 2 hours before the restart scored 210 s7 frames (1.75 a
+  minute); the first 11 minutes after it scored 24 (2.2 a minute, about +23%; a short window). Only one frame was
+  ever in flight, because each phone burst took 12 to 56 s: the link to the phone is slow today (one 1.7 MB
+  `/shot.jpg` took 3.6 to 18 s; the Mini's Wi-Fi lost 5% of pings to the router). The gain is the ~3.7 s of
+  scoring no longer sitting inside each cycle. **The model is no longer the limit; the phone capture is.** The
+  lane fills its 3 slots by itself whenever capture is faster than scoring (a healthy link, or the rolling buffer).
+- Gems: none of the 23 frames scored after the restart met the posting bar (the best was a 73 "strong"; posting
+  needs 82), checked offline with `should_post` against the stored verdicts. A new test drives the moved posting
+  block and confirms a gem reaches the Discord poster with the lane's lock held.
 - Gem volume: no cooldown added. Each scored frame is still a different burst, as before.
 
 **How it stays safe:** capture-side state (YOLO, the focus judge's learned map, the burst, cadence) only ever runs
 on the lane's one capture thread; posting runs under one lane lock so IG/story cadence checks cannot race;
 SQLite writes already go through `store._DB_LOCK`. The model id is still resolved from LM Studio's loaded list on
 every call (not cached), so nothing can auto-load a model. Nothing is loaded, unloaded or swapped. Tests:
-`tools/pipeline/test_vlm_parallel_lane.py` (8 pass, including a lane run that holds exactly 3 in flight and
+`tools/pipeline/test_vlm_parallel_lane.py` (9 pass, including a lane run that holds exactly 3 in flight and
 captures on one thread); the other pipeline tests still pass. Plan:
 `docs/20-Dec-2026-s7-parallel-vlm-scoring-plan.md`. **Rollback:** set `s7-cam.vlm_parallel_lane` to `false` (or
 `vlm_max_in_flight` to 1) and `launchctl kickstart -k gui/$(id -u)/com.farmguardian.pipeline`.

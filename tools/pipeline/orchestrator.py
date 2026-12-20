@@ -2084,8 +2084,10 @@ def _run_vlm_lane_thread(camera_name: str, ccfg: dict, cfg: dict, schema: dict,
     state = {"in_flight": 0, "target": 1, "next_due": 0.0, "cycles": 0,
              "sized_at": float("-inf")}
 
-    def _finish(r: dict, t0: float, submitted: bool) -> None:
-        """Cadence + the same log line run_daemon writes for every cycle."""
+    def _finish(r: dict, t0: float, submitted: bool, in_flight: int) -> None:
+        """Cadence + the same log line run_daemon writes for every cycle.
+        `in_flight` counts frames being scored when this one finished,
+        itself included (0 for a cycle that never reached the VLM)."""
         with cadence_lock:
             cadence = _next_cadence(camera_name, ccfg, r)
             due = time.monotonic() + cadence
@@ -2094,8 +2096,6 @@ def _run_vlm_lane_thread(camera_name: str, ccfg: dict, cfg: dict, schema: dict,
             state["next_due"] = min(state["next_due"], due) if submitted else due
             state["cycles"] += 1
             n = state["cycles"]
-        with slot_cond:
-            in_flight = state["in_flight"]
         log.info("%s: %s elapsed=%.1fs next_in=%.1fs in_flight=%d (cycle #%d)",
                  camera_name, json.dumps(r, default=str),
                  time.monotonic() - t0, cadence, in_flight, n)
@@ -2111,9 +2111,10 @@ def _run_vlm_lane_thread(camera_name: str, ccfg: dict, cfg: dict, schema: dict,
                  "reason": f"{type(e).__name__}: {e}"}
         finally:
             with slot_cond:
+                in_flight = state["in_flight"]  # before the release: includes this frame
                 state["in_flight"] -= 1
                 slot_cond.notify_all()
-        _finish(r, t0, submitted=True)
+        _finish(r, t0, submitted=True, in_flight=in_flight)
 
     log.info("%s: parallel VLM lane started (workers up to %d)", camera_name, pool_cap)
     try:
@@ -2152,7 +2153,7 @@ def _run_vlm_lane_thread(camera_name: str, ccfg: dict, cfg: dict, schema: dict,
                                "stage": "orchestrator",
                                "reason": f"{type(e).__name__}: {e}"}, None
             if job is None:
-                _finish(result, t0, submitted=False)
+                _finish(result, t0, submitted=False, in_flight=0)
                 continue
 
             with slot_cond:
@@ -2160,6 +2161,9 @@ def _run_vlm_lane_thread(camera_name: str, ccfg: dict, cfg: dict, schema: dict,
             # Schedule the next capture now, from the state as it stands: a
             # frame that reached the VLM was not a presence miss, so this is
             # the warm (or still-HOT) cadence. The verdict can shorten it later.
+            # Resetting the miss streak here is what the serial loop did when
+            # this frame's verdict came back; it just happens a few seconds
+            # earlier, so a run of presence misses is still counted as before.
             with cadence_lock:
                 state["next_due"] = time.monotonic() + _next_cadence(
                     camera_name, ccfg, {"status": "submitted"})
