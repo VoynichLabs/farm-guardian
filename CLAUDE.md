@@ -413,7 +413,7 @@ A thread (`frame_buffer.ContinuousCapture`, started by `run_daemon`) streams the
 into memory; each judgment picks from every frame since the last one. Look in `/tmp/pipeline.err.log` for
 `rolling capture X fps` (once a minute) and `"source": "rolling_buffer"` in the s7 cycle lines;
 `"burst_fallback"` means the stream is down and the old burst is covering. The ceiling is the phone's Wi-Fi
-(~2 MB frames at quality 99, shared with Guardian), not the code. The rolling capture deliberately does
+(~2 MB frames at quality 99, shared with Guardian; **20-Dec-2026: Boss said drop to 95** — the phone's Wi-Fi at the coop is the slow hop, frames went from ~1.7 MB to ~0.75-1.05 MB. Set with the phone's `/settings/quality?set=95`; do not put 99 back without him. Claude Fable 5.2 Low), not the code. The rolling capture deliberately does
 **not** trigger `/focus` (a trigger blurs the next frames). Off switch: `s7-cam.hunt.rolling_buffer.enabled`.
 **SQLite rule for this daemon:** always `with closing(sqlite3.connect(...)) as _db, _db as c:`; a bare
 `with sqlite3.connect() as c` never closes, and the leaked handles hit launchd's 256-fd limit and broke
