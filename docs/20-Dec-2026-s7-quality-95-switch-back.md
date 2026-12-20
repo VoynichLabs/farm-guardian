@@ -65,4 +65,6 @@ about half. On a bad stretch the time saved per picture is larger.
 
 - The whole farm network blinked at about 13:09 EST. Afterwards the Mini was on the 2.4 GHz band (channel 2, the
   same band the phone uses) instead of 5 GHz. Moving it back is a router setting (Smart Connect decides), not
-  something to do from the Mini. **Never restart the Mini's Wi-Fi to try: Boss, 20-Dec-2026.**
+  something to do from the Mini. Restarting the Mini's Wi-Fi does not move it (tried once, the router put it straight back) and drops everything that runs through the Mini, so only do that when it will really fix something, tell the Boss first, and bring everything back up cleanly (rule in bubba-workspace IDENTITY.md).
+- The 13:09 blink was traced later the same day: another session blocked the phone on the router to move it onto the new Pi hotspot, which switched on an old block list for about 7 minutes. See that session's notes in this repo.
+- Boss looked at a quality-95 picture that afternoon and said it looks fine; 95 stays.
