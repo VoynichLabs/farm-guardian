@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.farmguardian.s7-ipwebcam-watchdog</string>
+
+    <!-- Restarts the S7's IP Webcam app over Wi-Fi ADB when its server freezes or stops.
+         Replaces the restart half of the retired s7-settings-watchdog (which needed the
+         coop laptop's USB cable). Plugging the phone into the Mini re-arms Wi-Fi ADB.
+         20-Dec-2026, Claude Opus 5.5 Low. -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/macmini/GitHub/farm-guardian/venv/bin/python3</string>
+        <string>/Users/macmini/GitHub/farm-guardian/tools/s7-ipwebcam-watchdog/watchdog.py</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/macmini/GitHub/farm-guardian</string>
+
+    <!-- 2 min ticks, act after 2 failed ticks: a frozen app is restarted ~4-6 min in. -->
+    <key>StartInterval</key>
+    <integer>120</integer>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <key>StandardOutPath</key>
+    <string>/tmp/s7-ipwebcam-watchdog.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>/tmp/s7-ipwebcam-watchdog.err.log</string>
+</dict>
+</plist>

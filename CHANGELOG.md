@@ -2,6 +2,26 @@
 
 All notable changes to Farm Guardian are documented here. Follows [Semantic Versioning](https://semver.org/).
 
+## [2.90.0] - 2026-12-20 — S7 camera app restarts itself when it freezes (Claude Opus 5.5 Low)
+
+**What:** new `tools/s7-ipwebcam-watchdog/watchdog.py`, run every 2 minutes by
+`com.farmguardian.s7-ipwebcam-watchdog` (plist in `deploy/s7-ipwebcam-watchdog/`). When IP Webcam stops
+handing out frames for two ticks while the phone is still on the network, it force-stops and relaunches the
+app over Wi-Fi ADB (port 5555) and taps "Start server" if the app opens on its settings screen. At most one
+restart per 10 minutes. If the phone answers on neither 8080 nor 5555 it is off or off the network, and
+nothing is restarted.
+
+**Why:** 20-Dec-2026 the app froze (port 8080 accepted connections, `/shot.jpg` never answered) and stayed
+frozen. The first phone had an automatic restart, but it sent ADB down the coop laptop's USB cable, and
+both that laptop and that watchdog are retired.
+
+**How:** Android 6 loses Wi-Fi ADB on every phone reboot and cannot keep it without root. So the watchdog
+re-arms Wi-Fi ADB itself (`adb tcpip 5555`) whenever the phone is plugged into the Mini by USB, and if the
+app freezes while Wi-Fi ADB is off it posts one Discord note per outage asking for a one-minute USB plug-in.
+Discord posting is imported from the camera-staleness watchdog. Verified: freeze detected under launchd and
+the plug-in note produced in a dry run. The restart itself is NOT yet verified on this phone; it needs the
+first USB plug-in.
+
 ## [2.89.7] - 2026-12-19 — Instagram reels survive a missing photo and a network blip (Claude Opus 5.5 Low)
 
 **What:** `tools/pipeline/reel_stitcher.py` drops frames whose row or file is gone (new
