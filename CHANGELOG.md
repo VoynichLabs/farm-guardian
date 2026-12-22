@@ -2,6 +2,23 @@
 
 All notable changes to Farm Guardian are documented here. Follows [Semantic Versioning](https://semver.org/).
 
+## [2.92.0] - 2026-12-22 — Guardian restarts itself when its web page stops answering (Claude Opus 5.6 Low)
+
+**What:** new `com.farmguardian.guardian-web-watchdog` (`tools/guardian-web-watchdog/watchdog.py`) checks `/api/health`
+every minute and restarts Guardian after three failures in a row. It saves a native sample and, when the process can
+still respond, Python stacks first (`guardian.py` now dumps every thread's stack on SIGUSR1). It leaves Guardian alone
+when the job is unloaded, being relaunched, under 3 minutes old, or was restarted by it in the last 10 minutes.
+`dashboard.py` now logs when the web server ends, which used to be silent if it returned without an error.
+
+**Why:** on 22-Dec the web server stopped answering at about 00:56 while the process stayed alive, so launchd's
+KeepAlive did nothing. The dashboard and public site were down, and house-yard and duo2 photos stopped, for about 55
+minutes. **The root cause is not proven;** the saved evidence is there to settle it next time.
+
+**Tested:** eight cases on throwaway launchd jobs (healthy, stalled, resetting, two failures only, stopped on purpose,
+just started, still broken after a restart, cooldown), then the real Guardian frozen with SIGSTOP: restarted and
+answering within 23 s, using shortened timings. With the live timings expect about 2 to 4 minutes.
+Plan and incident: `docs/22-Dec-2026-guardian-web-self-restart-plan.md`.
+
 ## [2.91.1] - 2026-12-20 — Birdcatraz Wi-Fi hotspot on the Pi: the S7 link is fast now (Claude Opus 5.5 Medium)
 
 **What:** farm-pi5's built-in Wi-Fi is now a hotspot bridged to its wired cable at Birdcatraz, same network name and

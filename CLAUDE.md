@@ -68,6 +68,14 @@ the router on their own. If the Pi's networking is ever in doubt, `/usr/local/sb
 the Pi restores plain wired. **⛔ Never press "block" in the router's client list:** it switches on an old deny list
 that cuts off the Boss's laptop, phone and watch. Detail: `docs/20-Dec-2026-birdcatraz-pi-wifi-hotspot.md`.
 
+## Guardian's web page dead but the process alive — it restarts itself (22-Dec-2026, v2.92.0)
+
+`com.farmguardian.guardian-web-watchdog` checks `/api/health` every minute and restarts Guardian after three failures.
+Log and saved stacks: `~/.local/farm-services/guardian-web-watchdog/` (`watchdog.log`, `evidence/`). **If it has
+restarted Guardian, read the evidence before anything else:** the 22-Dec stall's cause was never proven. To stop
+Guardian on purpose, `launchctl bootout` it; the watchdog leaves an unloaded job alone. Detail:
+`docs/22-Dec-2026-guardian-web-self-restart-plan.md`. (Claude Opus 5.6 Low)
+
 ## `s7-cam` KEEPS DROPPING AND COMING BACK — READ THE UPTIME SEGMENTS, IT IS THE BATTERY
 
 **COLLAPSING uptime is a dying battery, and it is the ONLY thing that produces that shape.**

@@ -1,4 +1,4 @@
-# Author: Claude Opus 4.6 (updated), Cascade (Claude Sonnet 4) (original); Claude Sonnet 4.6 (edits 27-April-2026 — allow_stale on frame endpoints, v2.37.13; 01-Jun-2026 — /api/health liveness probe)
+# Author: Claude Opus 4.6 (updated), Cascade (Claude Sonnet 4) (original); Claude Sonnet 4.6 (edits 27-April-2026 — allow_stale on frame endpoints, v2.37.13; 01-Jun-2026 — /api/health liveness probe); Claude Opus 5.6 Low (22-Dec-2026 — log when the web server ends, v2.92.0)
 # Date: 13-April-2026 (v2.18.0 — frame/stream endpoints prefer original camera JPEG when present)
 # PURPOSE: Local web dashboard for Farm Guardian. Serves a FastAPI app on the Mac Mini
 #          that provides real-time monitoring and full control of the guardian service.
@@ -712,7 +712,11 @@ def start_dashboard(service, config: dict, config_path: str = "config.json",
             # Port bind failure or other uvicorn error — log and exit thread cleanly.
             # Catch SystemExit too: uvicorn raises it on bind failure.
             # Do NOT propagate; dashboard is non-critical (capture/detection continues).
-            log.error("Dashboard failed to start on port %d: %s", port, exc)
+            log.error("Dashboard server failed on port %d: %s", port, exc, exc_info=True)
+        else:
+            # uvicorn.run can also return quietly. That leaves Guardian alive with no web page
+            # (22-Dec-2026), so say so; tools/guardian-web-watchdog does the restart.
+            log.error("Dashboard server on port %d ended without an error", port)
 
     thread = threading.Thread(target=run, name="dashboard", daemon=True)
     thread.start()

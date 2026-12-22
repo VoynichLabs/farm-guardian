@@ -1,4 +1,5 @@
-# Author: Claude Opus 5 — refuse to register a Reolink snapshot poller with no connection
+# Author: Claude Opus 5.6 Low — SIGUSR1 stack dump for the web watchdog (v2.92.0, 22-Dec-2026),
+#         Claude Opus 5 — refuse to register a Reolink snapshot poller with no connection
 #         (v2.66.0, 07-Aug-2026: a failed connect_camera used to register the poller anyway,
 #         which put the camera into active_cameras and permanently disabled the 300s reconnect
 #         path — duo2 stayed dark after the Birdcatraz circuit was restored. See
@@ -76,6 +77,7 @@ import os
 os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "stimeout;5000000"
 
 import argparse
+import faulthandler
 import json
 import logging
 import logging.handlers  # RotatingFileHandler — not exposed by `import logging` alone
@@ -202,6 +204,9 @@ class GuardianService:
         # Register signal handlers for graceful shutdown
         signal.signal(signal.SIGINT, self._signal_handler)
         signal.signal(signal.SIGTERM, self._signal_handler)
+        # v2.92.0: SIGUSR1 prints every thread's Python stack to stderr and carries on.
+        # tools/guardian-web-watchdog sends it before restarting a stalled web server.
+        faulthandler.register(signal.SIGUSR1, all_threads=True)
 
         # Start web dashboard + API FIRST — so the API is available during
         # YOLO model loading and camera discovery (both can take 30-60s)
