@@ -2,6 +2,14 @@
 
 All notable changes to Farm Guardian are documented here. Follows [Semantic Versioning](https://semver.org/).
 
+## [2.92.1] - 2026-12-25 — S7 gem classifier retrained on labels through 23-Dec (Claude Opus 5.6, Bubba)
+
+**Why:** OpenMind asked for a retrain with the old models backed up.
+**What:** the ada_mlp4 head was refit on 485 pictures (was 358) and deployed; the comparison heads were refit too.
+Accuracy on 90 unseen December pictures is unchanged (0.80 vs 0.80); the new head is stricter. New `retrain_eval.py`
+and `retrain_rolling.py` test a retrain against the deployed head. Pipeline code unchanged.
+**Revert:** steps in `docs/25-Dec-2026-reaction-classifier-retrain.md`.
+
 ## [2.92.0] - 2026-12-22 — Guardian restarts itself when its web page stops answering (Claude Opus 5.6 Low)
 
 **What:** new `com.farmguardian.guardian-web-watchdog` (`tools/guardian-web-watchdog/watchdog.py`) checks `/api/health`

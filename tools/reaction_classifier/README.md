@@ -67,7 +67,7 @@ The old VLM score is still computed and still drives `should_post` and the Boss'
 2. Otherwise the AdaBoost MLP 4 head on normalized CLIP ViT-B/32 embeddings: approve ❤️, reject ❌, unsure 🧐.
 
 Rule: `cascade_rule.py`. Head: `export_ada_head.py` refits ada_mlp4 (10 rounds, width 4, max_iter 50, seed 0) on all
-358 eligible images of `snapshot_20261201` and writes `result_compare/ada_mlp4_head.npz` (+ `.json`) on the T4.
+358 eligible images of `snapshot_20261201` (retrained 25-Dec-2026 on 485: `docs/25-Dec-2026-reaction-classifier-retrain.md`) and writes `result_compare/ada_mlp4_head.npz` (+ `.json`) on the T4.
 Service: `serve_cascade.py`, 127.0.0.1:8791, `POST /score` (JPEG body) and `GET /health`, run by LaunchAgent
 `com.farmguardian.reaction-scorer` (`deploy/reaction-scorer/`), log `~/Library/Logs/farm-reaction-scorer.log`.
 The pipeline daemon only calls it (`tools/pipeline/classifier_emoji.py`, 3 s timeout); if it is down the post keeps
